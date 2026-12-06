@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="theme.css">
+  <style>
+    body { width: 290px; padding: 14px; }
+    .brand { margin-bottom: 12px; }
+    #scan { width: 100%; padding: 10px; font-size: 14px; }
+    #local { padding: 8px; }
+    p.hint { font-size: 12px; margin: 8px 0 12px; }
+    fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px 10px; margin: 0 0 10px; }
+    legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+    label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+    input[type="number"] { width: 64px; }
+    #last { width: 100%; }
+    .quick { margin: 12px 0 4px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ink-2); }
+    .quick-head { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+    .quick-head .muted { font-weight: 400; }
+    .quick-row { display: flex; gap: 6px; }
+    .quick-row button { flex: 1; padding: 6px 4px; font-size: 13px; }
+    .quick-row [data-quick="edit"] { flex: 0 0 auto; padding: 6px 10px; }
+    .shot { width: 100%; margin-top: 6px; padding: 6px; font-size: 13px; }
+    .quick-status { margin: 8px 0 0; font-size: 12px; color: #ffb3a8; }
+  </style>
+</head>
+<body>
+  <div class="brand"><img src="../icons/icon-128.png" alt="">Framehound</div>
+  <button id="scan" class="primary">Bu sayfadaki videoyu tara</button>
+  <button id="local" style="width:100%;margin-top:8px">Bilgisayardan video aç…</button>
+
+  <section class="quick">
+    <div class="quick-head">Hızlı arama <span class="muted">· ekrandaki kare</span></div>
+    <div class="quick-row">
+      <button data-quick="yandex" class="primary">Yandex</button>
+      <button data-quick="lens">Lens</button>
+      <button data-quick="bing">Bing</button>
+      <button data-quick="edit" title="Kırp / aynala, sonra ara">✂</button>
+    </div>
+    <button id="screenshot" class="shot">▭ Ekran görüntüsü al, bölge seç</button>
+    <p id="quickStatus" class="quick-status" hidden></p>
+  </section>
+  <p class="hint muted">Sağ tık menüsünde de var: videoyu tara, ekrandaki kareyi ara, herhangi bir görseli ara. Kısayollar: <kbd>Alt+Shift+F</kbd> videoyu tara, <kbd>Alt+Shift+S</kbd> ekran görüntüsünden ara.</p>
+
+  <fieldset>
+    <legend>Ayarlar</legend>
+    <label>En fazla kare <input type="number" id="maxFrames" min="1" max="100"></label>
+    <label>Örnek sayısı <input type="number" id="samples" min="5" max="600"></label>
+    <label title="İki karenin farklı sahne sayılması için gereken dHash mesafesi (0-64). Düşük = daha çok kare.">Sahne eşiği <input type="number" id="threshold" min="1" max="40"></label>
+  </fieldset>
+
+  <button id="last" class="ghost" hidden>Son taramayı aç</button>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

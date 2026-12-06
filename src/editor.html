@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Framehound · kırp ve ara</title>
+  <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="../icons/icon-128.png" alt="">Framehound <small id="title"></small></div>
+    <div class="tools">
+      <button id="mirror" aria-pressed="false" title="Yatay çevir (M)">⇋ Aynala</button>
+      <button id="clear" class="ghost" disabled title="Seçimi kaldır (Esc)">Seçimi kaldır</button>
+    </div>
+  </header>
+
+  <p id="error" class="error" hidden></p>
+
+  <main>
+    <div id="stage" class="stage">
+      <canvas id="canvas"></canvas>
+      <div id="selection" class="selection" hidden><span id="selSize" class="mono"></span></div>
+    </div>
+    <p class="hint muted">Aramak istediğin bölgeyi sürükleyerek seç. Seçim yoksa karenin tamamı aranır. Arka plan, oda ya da kıyafet gibi bölgeler filtrelere daha az takılır.</p>
+  </main>
+
+  <footer>
+    <span id="outInfo" class="muted mono"></span>
+    <span class="spacer"></span>
+    <button data-engine="yandex" class="primary">Yandex'te ara</button>
+    <button data-engine="lens">Lens</button>
+    <button data-engine="bing">Bing</button>
+    <button id="download" class="ghost" title="Sonucu indir">↓ İndir</button>
+  </footer>
+
+  <script type="module" src="editor.js"></script>
+</body>
+</html>

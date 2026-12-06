@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Framehound: a film frame with a sniffing lens -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#111318"/>
+  <rect x="18" y="26" width="76" height="62" rx="8" fill="none" stroke="#f4efe6" stroke-width="7"/>
+  <g fill="#f4efe6">
+    <rect x="25" y="33" width="8" height="7" rx="1.5"/>
+    <rect x="25" y="74" width="8" height="7" rx="1.5"/>
+    <rect x="79" y="33" width="8" height="7" rx="1.5"/>
+    <rect x="79" y="74" width="8" height="7" rx="1.5"/>
+  </g>
+  <circle cx="78" cy="78" r="21" fill="#111318" stroke="#f5a524" stroke-width="8"/>
+  <circle cx="78" cy="78" r="7" fill="#f5a524"/>
+  <path d="M93 93 L108 108" stroke="#f5a524" stroke-width="11" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Framehound</title>
+  <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="results.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="../icons/icon-128.png" alt="">Framehound <small id="source"></small></div>
+    <div class="actions">
+      <button id="openLocal" class="ghost">Yerel video…</button>
+      <button id="cancel" class="ghost" hidden>Durdur</button>
+      <button id="rescan" hidden>Yeniden tara</button>
+    </div>
+  </header>
+
+  <section id="local" class="local" hidden>
+    <label id="dropzone" class="dropzone">
+      <input type="file" id="filePicker" accept="video/*,.mkv,.mov,.avi,.webm" hidden>
+      <strong>Video dosyasını buraya sürükle</strong>
+      <span class="muted">ya da tıklayıp seç · MP4, WebM, MOV (tarayıcının oynatabildiği her format)</span>
+    </label>
+    <video id="localVideo" class="local-video" controls muted playsinline hidden></video>
+  </section>
+
+  <div id="dropOverlay" class="drop-overlay" hidden><span>Taramak için bırak</span></div>
+
+  <section id="progress" class="progress" hidden>
+    <div class="bar"><span id="bar"></span></div>
+    <p id="progressText" class="muted mono"></p>
+  </section>
+
+  <p id="error" class="error" hidden></p>
+  <p id="note" class="note" hidden></p>
+
+  <nav id="toolbar" class="toolbar" hidden>
+    <label class="check"><input type="checkbox" id="selectAll"> Tümünü seç</label>
+    <span id="selCount" class="muted mono"></span>
+    <span class="spacer"></span>
+    <span class="muted">Seçilileri aç:</span>
+    <button data-batch="yandex" class="primary">Yandex</button>
+    <button data-batch="lens">Lens</button>
+    <button data-batch="bing">Bing</button>
+  </nav>
+
+  <main id="grid" class="grid"></main>
+
+  <template id="card">
+    <article class="card">
+      <label class="thumb">
+        <input type="checkbox" class="sel">
+        <img alt="">
+        <span class="time mono"></span>
+      </label>
+      <div class="engines">
+        <button data-engine="yandex" class="primary">Yandex</button>
+        <button data-engine="lens">Lens</button>
+        <button data-engine="bing">Bing</button>
+        <button class="edit" title="Kırp / aynala, sonra ara">✂</button>
+        <a class="btn dl" title="Kareyi indir">↓</a>
+      </div>
+    </article>
+  </template>
+
+  <script src="capture.js"></script>
+  <script type="module" src="results.js"></script>
+</body>
+</html>
