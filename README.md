@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo-512.png" width="88" alt="Framehound"></p>
+<p align="center"><img src="assets/logo.png" width="88" alt="Framehound"></p>
 
 <h1 align="center">Framehound</h1>
 <p align="center">Sniffs out where a video came from, frame by frame.</p>
