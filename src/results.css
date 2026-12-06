@@ -18,8 +18,8 @@ header .brand small {
 .actions { display: flex; gap: 8px; }
 
 .progress { margin-bottom: 18px; }
-.bar { height: 4px; background: var(--ink-3); border-radius: 4px; overflow: hidden; }
-.bar span { display: block; height: 100%; width: 0; background: var(--amber); transition: width 200ms ease; }
+.bar { height: 4px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.bar span { display: block; height: 100%; width: 0; background: var(--hl); transition: width 200ms ease; }
 .progress p { margin: 8px 0 0; font-size: 12px; }
 
 .error, .note {
@@ -27,8 +27,8 @@ header .brand small {
   padding: 10px 14px;
   margin: 0 0 18px;
 }
-.error { background: rgb(239 107 91 / 0.12); border: 1px solid rgb(239 107 91 / 0.4); color: #ffb3a8; }
-.note { background: rgb(245 165 36 / 0.08); border: 1px solid rgb(245 165 36 / 0.3); color: var(--amber-2); }
+.error { background: rgb(255 123 107 / 0.12); border: 1px solid rgb(255 123 107 / 0.4); color: #ffb3a8; }
+.note { background: rgb(var(--hl-rgb) / 0.08); border: 1px solid rgb(var(--hl-rgb) / 0.3); color: var(--hl-2); }
 
 .toolbar {
   position: sticky;
@@ -39,7 +39,7 @@ header .brand small {
   gap: 8px;
   padding: 10px 0;
   margin-bottom: 8px;
-  background: var(--ink);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .toolbar .spacer { flex: 1; }
@@ -53,7 +53,7 @@ header .brand small {
 }
 
 .card {
-  background: var(--ink-2);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
@@ -65,11 +65,13 @@ header .brand small {
 @media (prefers-reduced-motion: reduce) {
   .card { animation: none; }
 }
-.card:has(.sel:checked) { border-color: var(--amber); }
+.card { transition: border-color 120ms ease, transform 160ms ease; }
+.card:hover { border-color: var(--line-strong); }
+.card:has(.sel:checked) { border-color: var(--hl); box-shadow: 0 0 0 1px var(--hl); }
 
 .thumb { position: relative; display: block; cursor: pointer; background: #000; }
 .thumb img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
-.thumb .sel { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; accent-color: var(--amber); }
+.thumb .sel { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; accent-color: var(--hl); }
 .thumb .time {
   position: absolute;
   right: 8px;
@@ -80,7 +82,7 @@ header .brand small {
   background: rgb(0 0 0 / 0.7);
   cursor: pointer;
 }
-.thumb .time:hover { color: var(--amber-2); }
+.thumb .time:hover { color: var(--hl-2); }
 
 .engines { display: flex; gap: 6px; padding: 10px; }
 .engines button { flex: 1; padding: 6px 4px; font-size: 13px; }
@@ -98,11 +100,11 @@ header .brand small {
   text-align: center;
   border: 2px dashed var(--line);
   border-radius: var(--radius);
-  background: var(--ink-2);
+  background: var(--surface);
   cursor: pointer;
   transition: border-color 120ms ease, background 120ms ease;
 }
-.dropzone:hover { border-color: var(--amber); }
+.dropzone:hover { border-color: var(--hl); }
 .dropzone strong { font-size: 16px; }
 .local-video {
   display: block;
@@ -118,8 +120,8 @@ header .brand small {
   z-index: 10;
   display: grid;
   place-items: center;
-  background: rgb(17 19 24 / 0.85);
-  border: 3px dashed var(--amber);
+  background: rgb(12 22 48 / 0.85);
+  border: 3px dashed var(--hl);
   pointer-events: none;
 }
-.drop-overlay span { font-size: 20px; font-weight: 700; color: var(--amber-2); }
+.drop-overlay span { font-size: 20px; font-weight: 700; color: var(--hl-2); }
