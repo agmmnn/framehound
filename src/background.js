@@ -2,28 +2,31 @@
 // image grabbing for right-click / screenshot search, and the screenshot
 // fallback for videos whose canvas is CORS-tainted.
 import { saveImage } from './store.js';
+import { captureFullPage } from './fullpage.js';
 
 const RESULTS_PAGE = 'src/results.html';
-const ENGINES = { yandex: 'Yandex', lens: 'Google Lens', bing: 'Bing' };
+const ENGINES = { yandex: "Yandex'te ara", lens: "Google Lens'te ara", bing: "Bing'de ara" };
 
 chrome.runtime.onInstalled.addListener(async () => {
   await chrome.contextMenus.removeAll();
-  const menu = (props) => chrome.contextMenus.create(props);
+  const menu = (id, title, contexts) => chrome.contextMenus.create({ id, title, contexts });
+  const separator = (id, contexts) => chrome.contextMenus.create({ id, type: 'separator', contexts });
 
-  // Images: search directly with an engine, or open the crop editor.
-  menu({ id: 'fh-image', title: 'Framehound: görseli ara', contexts: ['image'] });
-  for (const [engine, label] of Object.entries(ENGINES)) {
-    menu({ id: `fh-image:${engine}`, parentId: 'fh-image', title: label, contexts: ['image'] });
-  }
-  menu({ id: 'fh-image-sep', parentId: 'fh-image', type: 'separator', contexts: ['image'] });
-  menu({ id: 'fh-image:edit', parentId: 'fh-image', title: 'Kırp / aynala…', contexts: ['image'] });
+  // Chrome nests these under "Framehound" by itself, so the list stays flat
+  // and the titles carry no prefix.
+  for (const [engine, label] of Object.entries(ENGINES)) menu(`fh-image:${engine}`, label, ['image']);
+  menu('fh-image:all', 'Hepsinde ara', ['image']);
+  separator('fh-sep-image', ['image']);
+  menu('fh-image:edit', 'Kırp / aynala…', ['image']);
 
-  // Videos: full scan, or just the frame on screen.
-  menu({ id: 'fh-scan-video', title: 'Framehound: bu videoyu tara', contexts: ['video'] });
-  menu({ id: 'fh-video-frame', title: 'Framehound: ekrandaki kareyi kırp ve ara', contexts: ['video'] });
+  menu('fh-scan-video', 'Videoyu tara', ['video']);
+  separator('fh-sep-video', ['video']);
+  menu('fh-frame:yandex', "Bu kareyi Yandex'te ara", ['video']);
+  menu('fh-frame:edit', 'Bu kareyi kırp / aynala…', ['video']);
 
-  // Anywhere: screenshot of the visible tab, then pick a region.
-  menu({ id: 'fh-screenshot', title: 'Framehound: ekran görüntüsü al ve bölge ara', contexts: ['page', 'frame', 'selection', 'link'] });
+  const everywhere = ['page', 'frame', 'selection', 'link', 'image', 'video'];
+  menu('fh-screenshot', 'Ekrandan bölge seç…', everywhere);
+  menu('fh-fullpage', 'Tüm sayfanın görüntüsünü al', everywhere);
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -31,8 +34,11 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   const id = String(info.menuItemId);
   const run = async () => {
     if (id === 'fh-scan-video') return openResults(tab, { frameId: info.frameId, src: info.srcUrl });
-    if (id === 'fh-video-frame') return openImage(tab, await grabVideoFrame(tab, info.frameId, info.srcUrl), 'edit');
     if (id === 'fh-screenshot') return screenshotSearch(tab);
+    if (id === 'fh-fullpage') return fullPageShot(tab);
+    if (id.startsWith('fh-frame:')) {
+      return openImage(tab, await grabVideoFrame(tab, info.frameId, info.srcUrl), id.slice('fh-frame:'.length));
+    }
     if (id.startsWith('fh-image:')) {
       return openImage(tab, await grabImage(tab, info.frameId, info.srcUrl), id.slice('fh-image:'.length));
     }
@@ -45,11 +51,17 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   if (!tab) return;
   if (command === 'scan-video') openResults(tab);
   if (command === 'screenshot-search') screenshotSearch(tab).catch((err) => notifyError(tab, err));
+  if (command === 'full-page') fullPageShot(tab).catch((err) => notifyError(tab, err));
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === 'fh:openResults') {
     chrome.tabs.get(msg.tabId).then((tab) => openResults(tab));
+    return false;
+  }
+  if (msg?.type === 'fh:fullpage') {
+    // The popup closes right away, so errors go to the badge.
+    chrome.tabs.get(msg.tabId).then((tab) => fullPageShot(tab).catch((err) => notifyError(tab, err)));
     return false;
   }
   if (msg?.type === 'fh:screenshot') {
@@ -135,11 +147,49 @@ async function screenshotSearch(tab) {
   return openImage(tab, { dataUrl, title: tab.title, pageUrl: tab.url }, 'edit');
 }
 
-/** Saves the image and opens either the editor or an engine's search tab. */
+/** The whole page, top to bottom, opened in the editor to crop or download. */
+let fullPageBusy = false;
+async function fullPageShot(tab) {
+  if (fullPageBusy) throw new Error('Zaten bir sayfa yakalanıyor.');
+  fullPageBusy = true;
+  const badge = (text) => chrome.action.setBadgeText({ text, tabId: tab.id }).catch(() => {});
+  try {
+    chrome.action.setBadgeBackgroundColor({ color: '#233e7c', tabId: tab.id });
+    const { blob, truncated } = await captureFullPage(
+      tab,
+      () => captureVisible(tab),
+      (done) => badge(`${Math.round(done * 100)}%`),
+    );
+    const image = { dataUrl: await blobToDataUrl(blob), title: tab.title, pageUrl: tab.url, truncated };
+    return await openImage(tab, image, 'edit');
+  } finally {
+    fullPageBusy = false;
+    badge('');
+  }
+}
+
+/** Saves the image and opens the editor, one engine, or all of them. */
 async function openImage(tab, image, action) {
   const id = await saveImage(image);
+  if (action === 'all') return openAllEngines(tab, id);
   const page = action === 'edit' ? `src/editor.html?img=${id}` : `src/search.html?img=${id}&e=${action}`;
   return chrome.tabs.create({ url: chrome.runtime.getURL(page), index: tab.index + 1, openerTabId: tab.id });
+}
+
+/** One tab per engine, grouped so they can be closed together. */
+async function openAllEngines(tab, id) {
+  const tabIds = [];
+  for (const [i, engine] of Object.keys(ENGINES).entries()) {
+    const created = await chrome.tabs.create({
+      url: chrome.runtime.getURL(`src/search.html?img=${id}&e=${engine}`),
+      index: tab.index + 1 + i,
+      openerTabId: tab.id,
+      active: i === 0,
+    });
+    tabIds.push(created.id);
+  }
+  const groupId = await chrome.tabs.group({ tabIds, createProperties: { windowId: tab.windowId } });
+  await chrome.tabGroups.update(groupId, { title: 'Görsel arama', color: 'blue' });
 }
 
 /** Normalises any image (webp, avif, png, gif...) to a JPEG data URL. */
@@ -192,14 +242,18 @@ function openResults(tab, { frameId, src } = {}) {
 
 // captureVisibleTab is limited to ~2 calls per second.
 let lastCapture = 0;
-async function captureRect(tab, rect, dpr, maxWidth) {
-  if (!tab) throw new Error('Sekme bulunamadı');
+async function captureVisible(tab) {
   const wait = lastCapture + 550 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastCapture = Date.now();
 
   const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-  const bitmap = await createImageBitmap(await (await fetch(shot)).blob());
+  return createImageBitmap(await (await fetch(shot)).blob());
+}
+
+async function captureRect(tab, rect, dpr, maxWidth) {
+  if (!tab) throw new Error('Sekme bulunamadı');
+  const bitmap = await captureVisible(tab);
 
   const sx = Math.max(0, Math.round(rect.x * dpr));
   const sy = Math.max(0, Math.round(rect.y * dpr));

@@ -36,10 +36,12 @@ main { flex: 1; display: grid; justify-items: center; align-content: start; gap:
   max-height: calc(100vh - 210px);
 }
 
+.stage.tall canvas { max-width: min(1000px, calc(100vw - 76px)); max-height: none; }
+
 .selection {
   position: absolute;
   border: 2px solid var(--hl);
-  box-shadow: 0 0 0 9999px rgb(12 22 48 / 0.6);
+  box-shadow: 0 0 0 99999px rgb(12 22 48 / 0.6);
   pointer-events: none;
 }
 .selection span {
@@ -57,8 +59,9 @@ main { flex: 1; display: grid; justify-items: center; align-content: start; gap:
 
 .hint { margin: 0; font-size: 12px; text-align: center; max-width: 640px; }
 
-footer { border-top: 1px solid var(--line); padding-top: 14px; }
+footer { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 14px 0; }
 footer .spacer { flex: 1; }
+#copy { min-width: 112px; } /* label changes must not move the other buttons */
 footer #outInfo { font-size: 12px; }
 
 .error {

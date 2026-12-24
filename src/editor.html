@@ -23,7 +23,7 @@
       <canvas id="canvas"></canvas>
       <div id="selection" class="selection" hidden><span id="selSize" class="mono"></span></div>
     </div>
-    <p class="hint muted">Aramak istediğin bölgeyi sürükleyerek seç. Seçim yoksa karenin tamamı aranır. Arka plan, oda ya da kıyafet gibi bölgeler filtrelere daha az takılır.</p>
+    <p id="hint" class="hint muted">Aramak istediğin bölgeyi sürükleyerek seç. Seçim yoksa karenin tamamı aranır. Arka plan, oda ya da kıyafet gibi bölgeler filtrelere daha az takılır.</p>
   </main>
 
   <footer>
@@ -32,6 +32,7 @@
     <button data-engine="yandex" class="primary">Yandex'te ara</button>
     <button data-engine="lens">Lens</button>
     <button data-engine="bing">Bing</button>
+    <button id="copy" class="ghost" title="Panoya kopyala (⌘C / Ctrl+C)">Kopyala</button>
     <button id="download" class="ghost" title="Sonucu indir">↓ İndir</button>
   </footer>
 

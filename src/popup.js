@@ -74,10 +74,17 @@ async function init() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const res = await chrome.runtime.sendMessage({ type: 'fh:screenshot', tabId: tab.id });
     if (res?.error) {
-      quickStatus.textContent = `Ekran görüntüsü alınamadı: ${res.error}`;
-      quickStatus.hidden = false;
+      const shotStatus = document.getElementById('shotStatus');
+      shotStatus.textContent = `Ekran görüntüsü alınamadı: ${res.error}`;
+      shotStatus.hidden = false;
       return;
     }
+    window.close();
+  });
+
+  document.getElementById('fullpage').addEventListener('click', async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) await chrome.runtime.sendMessage({ type: 'fh:fullpage', tabId: tab.id }).catch(() => {});
     window.close();
   });
 

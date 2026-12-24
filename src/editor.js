@@ -6,6 +6,7 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
 const MIN_SELECTION = 12; // px in source coordinates
+const MAX_SEARCH_SIDE = 4096; // full-page shots are shrunk before uploading
 const MIN_OUTPUT_SIDE = 240; // small crops are upscaled so engines accept them
 
 const canvas = $('canvas');
@@ -55,28 +56,32 @@ function updateSelection() {
     });
     $('selSize').textContent = `${Math.round(s.w)}×${Math.round(s.h)}`;
   }
-  const out = outputSize();
+  const out = outputSize(MAX_SEARCH_SIDE);
   $('outInfo').textContent =
     `Aranacak: ${out.w}×${out.h}${state.mirrored ? ' · aynalı' : ''}${s ? ' · kırpılmış' : ' · tam kare'}`;
 }
 
-function outputSize() {
+function outputSize(maxSide = Infinity) {
   const w = state.sel?.w ?? canvas.width;
   const h = state.sel?.h ?? canvas.height;
-  const up = Math.max(1, MIN_OUTPUT_SIDE / Math.min(w, h));
-  return { w: Math.round(w * up), h: Math.round(h * up), up };
+  const k = Math.min(Math.max(1, MIN_OUTPUT_SIDE / Math.min(w, h)), maxSide / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
 }
 
-function renderOutput() {
+function renderCanvas(maxSide) {
   const s = state.sel ?? { x: 0, y: 0, w: canvas.width, h: canvas.height };
-  const { w, h } = outputSize();
+  const { w, h } = outputSize(maxSide);
   const out = document.createElement('canvas');
   out.width = w;
   out.height = h;
   const octx = out.getContext('2d');
   octx.imageSmoothingQuality = 'high';
   octx.drawImage(canvas, s.x, s.y, s.w, s.h, 0, 0, w, h);
-  return out.toDataURL('image/jpeg', 0.92);
+  return out;
+}
+
+function renderOutput(maxSide) {
+  return renderCanvas(maxSide).toDataURL('image/jpeg', 0.92);
 }
 
 // ---------- selection by dragging ----------
@@ -138,6 +143,13 @@ $('clear').addEventListener('click', () => {
 
 window.addEventListener('keydown', (e) => {
   if (e.target?.closest?.('input, textarea')) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
+    if (!state.source || String(getSelection())) return; // let selected text copy normally
+    e.preventDefault();
+    copyOutput();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape') {
     state.sel = null;
     updateSelection();
@@ -148,7 +160,7 @@ window.addEventListener('keydown', (e) => {
 
 document.querySelectorAll('[data-engine]').forEach((btn) =>
   btn.addEventListener('click', async () => {
-    const id = await saveImage({ dataUrl: renderOutput(), time: state.info?.time, title: state.info?.title });
+    const id = await saveImage({ dataUrl: renderOutput(MAX_SEARCH_SIDE), time: state.info?.time, title: state.info?.title });
     const self = await chrome.tabs.getCurrent();
     chrome.tabs.create({
       url: chrome.runtime.getURL(`src/search.html?img=${id}&e=${btn.dataset.engine}`),
@@ -157,6 +169,25 @@ document.querySelectorAll('[data-engine]').forEach((btn) =>
     });
   }),
 );
+
+let copyTimer;
+async function copyOutput() {
+  let label = 'Kopyalandı ✓';
+  try {
+    // The clipboard only takes PNG. Passing the promise keeps the user gesture alive.
+    const png = new Promise((resolve, reject) =>
+      renderCanvas().toBlob((b) => (b ? resolve(b) : reject(new Error('PNG oluşturulamadı'))), 'image/png'),
+    );
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  } catch (err) {
+    console.warn('[framehound] copy failed', err);
+    label = 'Kopyalanamadı';
+  }
+  $('copy').textContent = label;
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => ($('copy').textContent = 'Kopyala'), 1800);
+}
+$('copy').addEventListener('click', copyOutput);
 
 $('download').addEventListener('click', () => {
   const a = document.createElement('a');
@@ -178,6 +209,9 @@ async function boot() {
   img.src = info.dataUrl;
   await img.decode();
   state.source = img;
+  // Full-page shots: show at readable width and let the page scroll.
+  stage.classList.toggle('tall', img.naturalHeight > img.naturalWidth * 2.5);
+  if (info.truncated) $('hint').textContent = 'Sayfa çok uzun olduğu için alt kısmı kesildi. ' + $('hint').textContent;
   if (params.get('mirror') === '1') toggleMirror();
   else draw();
 }
