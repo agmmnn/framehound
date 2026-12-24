@@ -3,6 +3,9 @@
 
 export class UserError extends Error {}
 
+// Manifests come from the page; this is far above any real video.
+const MAX_SEGMENTS = 100_000;
+
 const abs = (url, base) => new URL(url, base).href;
 
 function attrs(line) {
@@ -145,12 +148,16 @@ function dashSegments(rep, set, base, duration, pick, kids) {
     const levels = [kids(rep, 'SegmentTemplate')[0], kids(set, 'SegmentTemplate')[0], template].filter(Boolean);
     const get = (n) => levels.find((l) => l.hasAttribute(n))?.getAttribute(n);
     const fill = (s, vars) =>
-      abs(s.replace(/\$(\w*)(?:%0(\d+)d)?\$/g, (_, name, pad) => (name ? String(vars[name] ?? '').padStart(Number(pad) || 0, '0') : '$')), base);
+      abs(s.replace(/\$(\w*)(?:%0(\d+)d)?\$/g, (_, name, pad) => (name ? String(vars[name] ?? '').padStart(Math.min(Number(pad) || 0, 20), '0') : '$')), base);
     const vars = { RepresentationID: rep.getAttribute('id'), Bandwidth: rep.getAttribute('bandwidth') };
     const scale = Number(get('timescale')) || 1;
     let number = Number(get('startNumber') ?? 1);
     const media = get('media');
     const out = get('initialization') ? [{ url: fill(get('initialization'), vars), init: true }] : [];
+    const add = (time) => {
+      if (out.length >= MAX_SEGMENTS) throw new UserError('Bu videonun listesi bozuk ya da çok uzun.');
+      out.push({ url: fill(media, { ...vars, Number: number++, Time: time }) });
+    };
     const timeline = levels.map((l) => kids(l, 'SegmentTimeline')[0]).find(Boolean);
     if (timeline) {
       const rows = kids(timeline, 'S');
@@ -158,15 +165,16 @@ function dashSegments(rep, set, base, duration, pick, kids) {
       let t = 0;
       rows.forEach((s, i) => {
         const d = Number(s.getAttribute('d'));
+        if (!(d > 0 && Number.isFinite(d))) throw new Error('geçersiz parça süresi');
         if (s.hasAttribute('t')) t = Number(s.getAttribute('t'));
         let repeat = Number(s.getAttribute('r')) || 0;
         if (repeat < 0) repeat = Math.ceil(((rows[i + 1] ? Number(rows[i + 1].getAttribute('t')) : end) - t) / d) - 1;
-        for (let k = 0; k <= repeat; k++, t += d) out.push({ url: fill(media, { ...vars, Number: number++, Time: t }) });
+        for (let k = 0; k <= repeat; k++, t += d) add(t);
       });
     } else {
       const d = Number(get('duration'));
-      if (!d) return [];
-      for (let k = Math.ceil((duration * scale) / d - 1e-6); k > 0; k--) out.push({ url: fill(media, { ...vars, Number: number++ }) });
+      if (!(d > 0)) return [];
+      for (let k = Math.ceil((duration * scale) / d - 1e-6); k > 0; k--) add();
     }
     return out;
   }

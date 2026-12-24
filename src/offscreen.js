@@ -1,6 +1,7 @@
 // Offscreen document: works out which stream belongs to the clicked video,
 // downloads it and hands a finished file to the service worker for saving.
 import { UserError, parseHlsMaster, parseHlsMedia, parseDash } from './manifests.js';
+import { isPrivateHost } from './hosts.js';
 import { boxes, parseMoov, sidxDuration } from './mp4.js';
 
 const MAX_INSPECT = 24; // candidates to look into per click
@@ -52,16 +53,20 @@ const tell = async (msg) => {
 
 // The Referer rule applies to every request made here, so work for different
 // sites takes turns while work for the same site runs side by side.
-const referer = { origin: null, users: 0, idle: Promise.resolve(), release: null };
+const referer = { origin: null, users: 0, idle: Promise.resolve(), release: null, video: null, observed: new Set() };
 
-async function withReferer(pageUrl, work) {
+async function withReferer(video, work) {
+  const { pageUrl } = video;
   const { origin } = new URL(pageUrl);
   while (referer.users && referer.origin !== origin) await referer.idle;
   if (!referer.users++) {
     referer.origin = origin;
+    referer.video = video;
+    referer.observed.clear();
     referer.idle = new Promise((r) => (referer.release = r));
-    referer.ready = tell({ type: 'fh:setReferer', pageUrl });
+    referer.ready = tell({ type: 'fh:setReferer', pageUrl, policy: video.referrerPolicy });
   }
+  video.observed.forEach((host) => referer.observed.add(host));
   try {
     await referer.ready;
     return await work();
@@ -91,7 +96,7 @@ async function listChoices({ job, video, pick, from }, signal, status) {
   if (video.drm) throw new UserError('Bu video DRM korumalı, indirilemez.');
   if (video.live) throw new UserError('Canlı yayın indirilemez.');
   // After "which one is it?" the candidates have already been looked at.
-  const ranked = sessions.get(from)?.ranked ?? (await withReferer(video.pageUrl, () => rank(video.candidates, video, signal)));
+  const ranked = sessions.get(from)?.ranked ?? (await withReferer(video, () => rank(video.candidates, video, signal)));
   if (!ranked.length) throw new UserError('Bu videonun kaynağını bulamadım. Videoyu biraz oynatıp tekrar dene.');
   const best = (pick && ranked.find((m) => m.url === pick)) || ranked[0];
   if (best.live) throw new UserError('Canlı yayın indirilemez.');
@@ -213,12 +218,12 @@ async function downloadChoice({ session, choice }, signal, status) {
   const { video } = s;
 
   // Easiest case: the browser can fetch the file by itself, straight to disk.
-  if (picked.plainUrl && !referer.users && (await plainFile(picked.plainUrl, signal))) {
+  if (picked.plainUrl && !referer.users && (await plainFile(picked.plainUrl, video, signal))) {
     await tell({ type: 'fh:saveFile', url: picked.plainUrl, filename: fileName(video, extOf(picked.plainUrl), picked.quality) });
     return status({ done: 'İndirme başladı.' });
   }
 
-  const files = await withReferer(video.pageUrl, () => picked.get(signal, (f) => status({ percent: Math.floor(f * 100) })));
+  const files = await withReferer(video, () => picked.get(signal, (f) => status({ percent: Math.floor(f * 100) })));
   signal.throwIfAborted();
   for (const f of files) {
     const url = URL.createObjectURL(f.blob);
@@ -230,11 +235,24 @@ async function downloadChoice({ session, choice }, signal, status) {
 
 // ---------- requests ----------
 
-async function get(url, { range, signal, tries = 3 } = {}) {
+/** Checks a URL the page gave us and decides whether it may carry cookies:
+ *  only to the page's own site or a host the tab was seen loading media from. */
+function credentialsFor(url, { pageUrl }, observed) {
+  const to = new URL(url);
+  const page = new URL(pageUrl);
+  if (!/^https?:$/.test(to.protocol)) throw new UserError('Desteklenmeyen video adresi.');
+  if (to.hostname !== page.hostname && isPrivateHost(to.hostname)) throw new UserError('Video yerel ağdaki bir adresi gösteriyor, indirilmedi.');
+  const site = page.hostname.replace(/^www\./, '');
+  const own = to.hostname === page.hostname || (site.includes('.') && to.hostname.endsWith(`.${site}`));
+  return own || observed.has(to.host) ? 'include' : 'omit';
+}
+
+async function get(url, { range, signal, tries = 3, video = referer.video, observed = referer.observed } = {}) {
+  const credentials = credentialsFor(url, video, observed);
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(url, {
-        credentials: 'include',
+        credentials,
         signal,
         headers: range ? { Range: `bytes=${range.start}-${range.end}` } : {},
       });
@@ -248,9 +266,9 @@ async function get(url, { range, signal, tries = 3 } = {}) {
 }
 
 /** Can chrome.downloads get this without a Referer, and is it a video? */
-async function plainFile(url, signal) {
+async function plainFile(url, video, signal) {
   try {
-    const res = await get(url, { range: { start: 0, end: 1 }, signal, tries: 1 });
+    const res = await get(url, { range: { start: 0, end: 1 }, signal, tries: 1, video, observed: new Set(video.observed) });
     res.body?.cancel();
     return /^(video\/(?!mp2t)|application\/octet-stream|binary)/.test(res.headers.get('content-type') ?? '');
   } catch {

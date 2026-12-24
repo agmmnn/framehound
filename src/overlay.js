@@ -167,7 +167,7 @@
       height: video.videoHeight,
       alone: all.length <= 1,
       title: document.title,
-      pageUrl: location.href,
+      referrerPolicy: document.querySelector('meta[name="referrer" i]')?.content.trim().toLowerCase() ?? '',
     };
   }
 
