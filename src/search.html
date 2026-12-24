@@ -7,16 +7,16 @@
   <link rel="stylesheet" href="theme.css">
   <style>
     body { display: grid; place-items: center; min-height: 100vh; }
-    main { text-align: center; display: grid; gap: 14px; justify-items: center; max-width: 520px; padding: 24px; }
-    img.frame { max-width: 360px; max-height: 240px; border-radius: var(--radius); border: 1px solid var(--line); }
-    .err { color: var(--red); }
+    main { display: grid; justify-items: center; gap: 18px; padding: 24px; text-align: center; }
+    img { max-width: min(360px, 80vw); max-height: 260px; border-radius: 12px; }
+    .state { display: flex; align-items: center; gap: 10px; min-height: 32px; color: var(--muted); }
   </style>
 </head>
 <body>
   <main>
-    <div class="brand"><img src="../icons/icon-128.png" alt="">Framehound</div>
-    <img class="frame" id="frame" alt="">
-    <p id="status" class="muted">Hazırlanıyor…</p>
+    <img id="frame" alt="" hidden>
+    <div class="state"><span id="spinner" class="spinner"></span><p id="status" role="status">Hazırlanıyor…</p></div>
+    <button id="retry" hidden>Tekrar dene</button>
   </main>
   <script type="module" src="search.js"></script>
 </body>

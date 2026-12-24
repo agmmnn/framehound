@@ -8,33 +8,33 @@
   <link rel="stylesheet" href="editor.css">
 </head>
 <body>
-  <header>
-    <div class="brand"><img src="../icons/icon-128.png" alt="">Framehound <small id="title"></small></div>
-    <div class="tools">
-      <button id="mirror" aria-pressed="false" title="Yatay çevir (M)">⇋ Aynala</button>
-      <button id="clear" class="ghost" disabled title="Seçimi kaldır (Esc)">Seçimi kaldır</button>
-    </div>
+  <header class="topbar">
+    <img src="../icons/icon-48.png" alt="Framehound">
+    <h1 id="title">Kırp ve ara</h1>
+    <span id="outInfo" class="muted num"></span>
   </header>
 
-  <p id="error" class="error" hidden></p>
+  <p id="error" class="error" role="alert" hidden></p>
 
   <main>
     <div id="stage" class="stage">
       <canvas id="canvas"></canvas>
-      <div id="selection" class="selection" hidden><span id="selSize" class="mono"></span></div>
+      <div id="selection" class="selection" hidden><span id="selSize" class="num"></span></div>
     </div>
-    <p id="hint" class="hint muted">Aramak istediğin bölgeyi sürükleyerek seç. Seçim yoksa karenin tamamı aranır. Arka plan, oda ya da kıyafet gibi bölgeler filtrelere daha az takılır.</p>
+    <p id="hint" class="muted">Aramak istediğin yeri sürükleyerek seç. Seçmezsen görselin tamamı aranır.</p>
   </main>
 
-  <footer>
-    <span id="outInfo" class="muted mono"></span>
-    <span class="spacer"></span>
-    <button data-engine="yandex" class="primary">Yandex'te ara</button>
-    <button data-engine="lens">Lens</button>
-    <button data-engine="bing">Bing</button>
-    <button id="copy" class="ghost" title="Panoya kopyala (⌘C / Ctrl+C)">Kopyala</button>
-    <button id="download" class="ghost" title="Sonucu indir">↓ İndir</button>
-  </footer>
+  <div class="dock" role="toolbar" aria-label="Araçlar">
+    <button id="mirror" class="plain square" aria-pressed="false" aria-label="Aynala" title="Aynala (M)"><svg data-i="mirror"></svg></button>
+    <button id="clear" class="plain square" disabled aria-label="Seçimi kaldır" title="Seçimi kaldır (Esc)"><svg data-i="close"></svg></button>
+    <span class="gap"></span>
+    <button id="copy" class="plain square" aria-label="Kopyala" title="Kopyala (⌘C / Ctrl+C)"><svg data-i="copy"></svg></button>
+    <button id="download" class="plain square" aria-label="İndir" title="İndir"><svg data-i="download"></svg></button>
+    <span class="gap"></span>
+    <button data-engine="lens" class="plain">Lens</button>
+    <button data-engine="bing" class="plain">Bing</button>
+    <button data-engine="yandex" class="solid">Yandex'te ara</button>
+  </div>
 
   <script type="module" src="editor.js"></script>
 </body>

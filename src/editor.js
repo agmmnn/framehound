@@ -1,5 +1,6 @@
 // Crop + mirror a frame, then search the result.
 // Source: ?img=<id> or ?scan=<id>&i=<n>.
+import { icon, fillIcons } from './icons.js';
 import { imageFromParams, saveImage, formatTime } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -58,7 +59,7 @@ function updateSelection() {
   }
   const out = outputSize(MAX_SEARCH_SIDE);
   $('outInfo').textContent =
-    `Aranacak: ${out.w}×${out.h}${state.mirrored ? ' · aynalı' : ''}${s ? ' · kırpılmış' : ' · tam kare'}`;
+    `${out.w} × ${out.h}${state.mirrored ? ' · aynalı' : ''}${s ? ' · kırpılmış' : ''}`;
 }
 
 function outputSize(maxSide = Infinity) {
@@ -172,7 +173,7 @@ document.querySelectorAll('[data-engine]').forEach((btn) =>
 
 let copyTimer;
 async function copyOutput() {
-  let label = 'Kopyalandı ✓';
+  let ok = true;
   try {
     // The clipboard only takes PNG. Passing the promise keeps the user gesture alive.
     const png = new Promise((resolve, reject) =>
@@ -181,11 +182,17 @@ async function copyOutput() {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
   } catch (err) {
     console.warn('[framehound] copy failed', err);
-    label = 'Kopyalanamadı';
+    ok = false;
   }
-  $('copy').textContent = label;
+  const show = (symbol, label, cls) => {
+    $('copy').innerHTML = icon(symbol);
+    $('copy').ariaLabel = label;
+    $('copy').className = `plain square ${cls}`;
+  };
+  if (ok) show('check', 'Kopyalandı', 'ok');
+  else show('close', 'Kopyalanamadı', 'bad');
   clearTimeout(copyTimer);
-  copyTimer = setTimeout(() => ($('copy').textContent = 'Kopyala'), 1800);
+  copyTimer = setTimeout(() => show('copy', 'Kopyala', ''), 1800);
 }
 $('copy').addEventListener('click', copyOutput);
 
@@ -199,11 +206,12 @@ $('download').addEventListener('click', () => {
 // ---------- boot ----------
 
 async function boot() {
+  fillIcons();
   const info = await imageFromParams(params);
   if (!info) throw new Error('Görsel bulunamadı. Silinmiş olabilir.');
   state.info = info;
   const parts = [info.title, info.time != null ? formatTime(info.time) : null].filter(Boolean);
-  $('title').textContent = parts.join(' · ');
+  $('title').textContent = parts.join(' · ') || 'Kırp ve ara';
 
   const img = new Image();
   img.src = info.dataUrl;

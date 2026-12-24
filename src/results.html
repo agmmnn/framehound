@@ -8,59 +8,55 @@
   <link rel="stylesheet" href="results.css">
 </head>
 <body>
-  <header>
-    <div class="brand"><img src="../icons/icon-128.png" alt="">Framehound <small id="source"></small></div>
-    <div class="actions">
-      <button id="openLocal" class="ghost">Yerel video…</button>
-      <button id="cancel" class="ghost" hidden>Durdur</button>
-      <button id="rescan" hidden>Yeniden tara</button>
-    </div>
+  <header class="topbar">
+    <img src="../icons/icon-48.png" alt="Framehound">
+    <h1 id="source">Video tara</h1>
+    <button id="cancel" hidden>Durdur</button>
+    <button id="rescan" class="plain" hidden>Yeniden tara</button>
+    <button id="openLocal" class="plain"><svg data-i="file"></svg>Dosya aç</button>
+    <div id="progress" class="progress" hidden><span id="bar"></span></div>
   </header>
 
-  <section id="local" class="local" hidden>
-    <label id="dropzone" class="dropzone">
-      <input type="file" id="filePicker" accept="video/*,.mkv,.mov,.avi,.webm" hidden>
-      <strong>Video dosyasını buraya sürükle</strong>
-      <span class="muted">ya da tıklayıp seç · MP4, WebM, MOV (tarayıcının oynatabildiği her format)</span>
-    </label>
-    <video id="localVideo" class="local-video" controls muted playsinline hidden></video>
-  </section>
-
-  <div id="dropOverlay" class="drop-overlay" hidden><span>Taramak için bırak</span></div>
-
-  <section id="progress" class="progress" hidden>
-    <div class="bar"><span id="bar"></span></div>
-    <p id="progressText" class="muted mono"></p>
-  </section>
-
-  <p id="error" class="error" hidden></p>
+  <p id="error" class="error" role="alert" hidden></p>
   <p id="note" class="note" hidden></p>
 
-  <nav id="toolbar" class="toolbar" hidden>
-    <label class="check"><input type="checkbox" id="selectAll"> Tümünü seç</label>
-    <span id="selCount" class="muted mono"></span>
-    <span class="spacer"></span>
-    <span class="muted">Seçilileri aç:</span>
-    <button data-batch="yandex" class="primary">Yandex</button>
-    <button data-batch="lens">Lens</button>
-    <button data-batch="bing">Bing</button>
-  </nav>
+  <section id="local" hidden>
+    <label id="dropzone" class="dropzone">
+      <input type="file" id="filePicker" accept="video/*,.mkv,.mov,.avi,.webm" hidden>
+      <svg data-i="file"></svg>
+      <strong>Videoyu buraya bırak</strong>
+      <span class="muted">ya da seçmek için tıkla. Dosya bilgisayarından çıkmaz.</span>
+    </label>
+    <video id="localVideo" controls muted playsinline hidden></video>
+  </section>
 
+  <div class="summary">
+    <p id="progressText" class="muted num" role="status"></p>
+    <div id="engine" class="seg" role="radiogroup" aria-label="Arama motoru" hidden>
+      <label><input type="radio" name="engine" value="yandex">Yandex</label>
+      <label><input type="radio" name="engine" value="lens">Lens</label>
+      <label><input type="radio" name="engine" value="bing">Bing</label>
+    </div>
+  </div>
   <main id="grid" class="grid"></main>
+
+  <div id="dock" class="dock" hidden>
+    <button id="clearSelection" class="plain square" aria-label="Seçimi kaldır" title="Seçimi kaldır (Esc)"><svg data-i="close"></svg></button>
+    <span id="selCount" class="num"></span>
+    <button id="selectAll" class="plain">Tümünü seç</button>
+    <button id="searchSelected" class="solid"></button>
+  </div>
+
+  <div id="dropOverlay" class="drop-overlay" hidden>Taramak için bırak</div>
 
   <template id="card">
     <article class="card">
-      <label class="thumb">
-        <input type="checkbox" class="sel">
-        <img alt="">
-        <span class="time mono"></span>
-      </label>
-      <div class="engines">
-        <button data-engine="yandex" class="primary">Yandex</button>
-        <button data-engine="lens">Lens</button>
-        <button data-engine="bing">Bing</button>
-        <button class="edit" title="Kırp / aynala, sonra ara">✂</button>
-        <a class="btn dl" title="Kareyi indir">↓</a>
+      <button class="shot"><img alt="" decoding="async"><span class="go"><svg data-i="search"></svg><span></span></span></button>
+      <label class="pick"><input type="checkbox" class="sel"><svg data-i="check"></svg></label>
+      <div class="foot">
+        <button class="time plain num" title="Videoda bu ana git"></button>
+        <button class="edit plain square" aria-label="Kırp ve ara" title="Kırp ve ara"><svg data-i="crop"></svg></button>
+        <a class="btn dl plain square" aria-label="Kareyi indir" title="Kareyi indir"><svg data-i="download"></svg></a>
       </div>
     </article>
   </template>

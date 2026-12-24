@@ -1,4 +1,5 @@
-import { getSettings, saveScan, loadScan, formatTime } from './store.js';
+import { fillIcons } from './icons.js';
+import { getSettings, saveSettings, saveScan, loadScan, formatTime } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -7,6 +8,7 @@ const state = {
   scan: null, // { id, tabId, frameId, srcUrl, pageUrl, pageTitle, frames, ... }
   selected: new Set(),
   liveCount: 0,
+  engine: 'yandex',
 };
 
 // ---------- scanning ----------
@@ -73,7 +75,7 @@ async function startScan() {
 }
 
 function handleProgress(msg) {
-  showProgress(msg.done, msg.total, `${msg.done}/${msg.total} örnek · ${state.liveCount + (msg.frame ? 1 : 0)} sahne`);
+  showProgress(msg.done, msg.total, `Taranıyor… ${state.liveCount + (msg.frame ? 1 : 0)} sahne bulundu`);
   if (msg.frame) {
     state.liveCount++;
     $('grid').append(cardFor(msg.frame, -1));
@@ -93,8 +95,9 @@ function finishScan(result) {
     createdAt: Date.now(),
   });
   render();
+  $('progress').hidden = true;
   const kept = result.frames.length;
-  showProgress(1, 1, `${result.sampled} örnekten ${kept} sahne seçildi${result.cancelled ? ' (durduruldu)' : ''}.`);
+  $('progressText').textContent = `${kept} sahne${result.cancelled ? ' · durduruldu' : ''}`;
   return saveScan(state.scan).then(() => history.replaceState(null, '', `?scan=${state.scan.id}`));
 }
 
@@ -195,19 +198,23 @@ function resetUi() {
   $('grid').replaceChildren();
   $('error').hidden = true;
   $('note').hidden = true;
-  $('toolbar').hidden = true;
+  $('engine').hidden = true;
+  $('grid').classList.add('live');
   state.selected.clear();
+  updateSelection();
 }
 
 function showProgress(done, total, text) {
   $('progress').hidden = false;
-  $('bar').style.width = `${Math.round((done / Math.max(1, total)) * 100)}%`;
+  $('bar').style.transform = `scaleX(${done / Math.max(1, total)})`;
   $('progressText').textContent = text;
 }
 
 function showError(err) {
   $('error').hidden = false;
   $('error').textContent = err?.message || String(err);
+  $('progress').hidden = true;
+  $('progressText').textContent = '';
   $('cancel').hidden = true;
   $('rescan').hidden = !params.get('tab') && !state.scan?.tabId && !localFile;
 }
@@ -221,9 +228,11 @@ function cardFor(frame, index) {
   const node = $('card').content.firstElementChild.cloneNode(true);
   node.querySelector('img').src = frame.dataUrl;
   node.querySelector('.time').textContent = formatTime(frame.time);
-  const live = index < 0;
-  node.querySelectorAll('button, .sel, .dl').forEach((el) => (el.hidden = live));
-  if (live) return node;
+  if (index < 0) {
+    // Still scanning: nothing to act on yet.
+    node.querySelectorAll('.pick, .edit, .dl').forEach((el) => (el.hidden = true));
+    return node;
+  }
 
   node.dataset.index = index;
   const sel = node.querySelector('.sel');
@@ -232,13 +241,12 @@ function cardFor(frame, index) {
     sel.checked ? state.selected.add(index) : state.selected.delete(index);
     updateSelection();
   });
-  node.querySelector('.time').addEventListener('click', (e) => {
-    e.preventDefault();
-    jumpTo(frame.time);
+  node.querySelector('.time').addEventListener('click', () => jumpTo(frame.time));
+  // While selecting, the whole picture toggles instead of searching.
+  node.querySelector('.shot').addEventListener('click', () => {
+    if (state.selected.size) sel.click();
+    else openSearch(index, state.engine, true);
   });
-  node.querySelectorAll('[data-engine]').forEach((btn) =>
-    btn.addEventListener('click', () => openSearch(index, btn.dataset.engine, true)),
-  );
   node.querySelector('.edit').addEventListener('click', async () => {
     const self = await chrome.tabs.getCurrent();
     chrome.tabs.create({
@@ -256,7 +264,10 @@ function cardFor(frame, index) {
 function render() {
   const { frames } = state.scan;
   $('grid').replaceChildren(...frames.map((f, i) => cardFor(f, i)));
-  $('toolbar').hidden = frames.length === 0;
+  $('grid').classList.remove('live');
+  $('engine').hidden = frames.length === 0;
+  $('progressText').textContent = `${frames.length} sahne`;
+  showEngine();
   $('cancel').hidden = true;
   $('rescan').hidden = state.scan.local ? !localFile : !state.scan.tabId;
   $('source').textContent = state.scan.pageTitle || state.scan.pageUrl || '';
@@ -267,10 +278,21 @@ function render() {
 function updateSelection() {
   const n = state.selected.size;
   const total = state.scan?.frames.length ?? 0;
-  $('selCount').textContent = n ? `${n} seçili` : '';
-  $('selectAll').checked = n > 0 && n === total;
-  $('selectAll').indeterminate = n > 0 && n < total;
-  document.querySelectorAll('[data-batch]').forEach((b) => (b.disabled = n === 0));
+  $('dock').hidden = n === 0;
+  $('grid').classList.toggle('selecting', n > 0);
+  if (!n) return showEngine();
+  $('selCount').textContent = `${n} seçili`;
+  $('selectAll').disabled = n === total;
+  showEngine();
+}
+
+const SEARCH_ON = { yandex: "Yandex'te ara", lens: "Lens'te ara", bing: "Bing'de ara" };
+
+function showEngine() {
+  const label = state.selected.size ? 'Seç' : SEARCH_ON[state.engine];
+  $('searchSelected').textContent = SEARCH_ON[state.engine];
+  document.querySelectorAll('.card .go > span').forEach((el) => (el.textContent = label));
+  document.querySelectorAll('[name="engine"]').forEach((el) => (el.checked = el.value === state.engine));
 }
 
 // ---------- actions ----------
@@ -306,22 +328,33 @@ async function jumpTo(time) {
   }
 }
 
-$('selectAll').addEventListener('change', (e) => {
-  state.selected = new Set(e.target.checked ? state.scan.frames.map((_, i) => i) : []);
-  document.querySelectorAll('.card .sel').forEach((cb) => (cb.checked = e.target.checked));
+function selectFrames(on) {
+  state.selected = new Set(on ? state.scan.frames.map((_, i) => i) : []);
+  document.querySelectorAll('.card .sel').forEach((cb) => (cb.checked = on));
   updateSelection();
+}
+
+$('selectAll').addEventListener('click', () => selectFrames(true));
+$('clearSelection').addEventListener('click', () => selectFrames(false));
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.selected.size) selectFrames(false);
 });
 
-document.querySelectorAll('[data-batch]').forEach((btn) =>
-  btn.addEventListener('click', async () => {
-    const indices = [...state.selected].sort((a, b) => b - a); // reverse: tabs end up in order
-    if (indices.length > 8 && !confirm(`${indices.length} sekme açılacak. Devam edilsin mi?`)) return;
-    const engine = btn.dataset.batch;
-    const tabs = [];
-    for (const i of indices) tabs.push(await openSearch(i, engine, false));
-    await groupTabs(tabs, engine);
+document.querySelectorAll('[name="engine"]').forEach((el) =>
+  el.addEventListener('change', () => {
+    state.engine = el.value;
+    saveSettings({ defaultEngine: el.value });
+    showEngine();
   }),
 );
+
+$('searchSelected').addEventListener('click', async () => {
+  const indices = [...state.selected].sort((a, b) => b - a); // reverse: tabs end up in order
+  if (indices.length > 8 && !confirm(`${indices.length} sekme açılacak. Devam edilsin mi?`)) return;
+  const tabs = [];
+  for (const i of indices) tabs.push(await openSearch(i, state.engine, false));
+  await groupTabs(tabs, state.engine);
+});
 
 const GROUP_STYLE = {
   yandex: { title: 'Yandex', color: 'red' },
@@ -374,6 +407,9 @@ $('rescan').addEventListener('click', () => {
 // ---------- boot ----------
 
 async function boot() {
+  fillIcons();
+  fillIcons($('card').content);
+  state.engine = (await getSettings()).defaultEngine;
   if (params.has('local') || ![...params.keys()].length) {
     showLocalPicker();
     return;

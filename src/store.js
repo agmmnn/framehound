@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = {
   samples: 120,
   threshold: 12,
   defaultEngine: 'yandex',
+  overlay: true, // download button on videos
 };
 
 export async function getSettings() {

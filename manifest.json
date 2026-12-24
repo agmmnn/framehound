@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Framehound",
   "short_name": "Framehound",
-  "version": "0.2.0",
-  "description": "Reverse image and video search on Yandex, Google Lens and Bing, plus full-page screenshots, cropping and mirroring.",
+  "version": "0.3.0",
+  "description": "Reverse image and video search on Yandex, Google Lens and Bing, plus video downloads and full-page screenshots.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -22,8 +22,17 @@
     "service_worker": "src/background.js",
     "type": "module"
   },
-  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage", "contextMenus", "tabs", "tabGroups"],
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage", "contextMenus", "tabs", "tabGroups", "webRequest", "downloads", "offscreen", "declarativeNetRequestWithHostAccess", "nativeMessaging"],
   "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["src/watch.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle"
+    }
+  ],
   "commands": {
     "scan-video": {
       "suggested_key": { "default": "Alt+Shift+F" },

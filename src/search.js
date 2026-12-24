@@ -11,10 +11,12 @@ async function main() {
   const image = await imageFromParams(params);
   if (!engine || !image) throw new Error('Görsel bulunamadı. Silinmiş olabilir.');
 
-  document.getElementById('frame').src = image.dataUrl;
+  const frame = document.getElementById('frame');
+  frame.src = image.dataUrl;
+  frame.hidden = false;
   const label = image.time != null ? formatTime(image.time) : 'görsel';
   document.title = `Framehound · ${engine.label} · ${label}`;
-  statusEl.textContent = `${engine.label} için yükleniyor…`;
+  statusEl.textContent = `${engine.label} aranıyor…`;
 
   const file = await dataUrlToFile(image.dataUrl, `framehound-${Date.now()}.jpg`);
   await engine.open(file);
@@ -22,5 +24,8 @@ async function main() {
 
 main().catch((err) => {
   statusEl.textContent = err.message || String(err);
-  statusEl.className = 'err';
+  document.getElementById('spinner').hidden = true;
+  const retry = document.getElementById('retry');
+  retry.hidden = false;
+  retry.addEventListener('click', () => location.reload());
 });

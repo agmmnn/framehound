@@ -9,7 +9,8 @@
   let cancelled = false;
 
   function videos() {
-    return [...document.querySelectorAll('video')];
+    // watch.js shares this isolated world and also sees into shadow roots.
+    return window.__fhVideos?.all() ?? [...document.querySelectorAll('video')];
   }
 
   function area(v) {

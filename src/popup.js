@@ -1,4 +1,5 @@
 import { getSettings, saveSettings, latestScanId, saveImage } from './store.js';
+import { fillIcons } from './icons.js';
 
 /** Grabs the frame currently showing in the active tab's main video. */
 async function grabCurrentFrame() {
@@ -25,37 +26,33 @@ async function grabCurrentFrame() {
   return { id, tab };
 }
 
-const FIELDS = ['maxFrames', 'samples', 'threshold'];
+const $ = (id) => document.getElementById(id);
+const activeTab = async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+const openPage = (path) => chrome.tabs.create({ url: chrome.runtime.getURL(path) });
 
-async function init() {
-  const settings = await getSettings();
-  for (const key of FIELDS) {
-    const input = document.getElementById(key);
-    input.value = settings[key];
-    input.addEventListener('change', () => {
-      const n = Math.round(Number(input.value));
-      const clamped = Math.min(Number(input.max), Math.max(Number(input.min), n || settings[key]));
-      input.value = clamped;
-      saveSettings({ [key]: clamped });
-    });
-  }
+const DETAIL = {
+  fast: { samples: 60, maxFrames: 12, threshold: 14, hint: 'En fazla 12 sahne. Kısa videolar için.' },
+  normal: { samples: 120, maxFrames: 24, threshold: 12, hint: 'En fazla 24 sahne.' },
+  fine: { samples: 300, maxFrames: 60, threshold: 9, hint: 'En fazla 60 sahne. Uzun videolarda daha yavaş.' },
+};
 
-  document.getElementById('scan').addEventListener('click', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+function fail(err) {
+  $('status').textContent = err?.message || String(err);
+  $('status').hidden = false;
+}
+
+function setUpActions() {
+  $('scan').addEventListener('click', async () => {
+    const tab = await activeTab();
     if (tab) chrome.runtime.sendMessage({ type: 'fh:openResults', tabId: tab.id });
     window.close();
   });
 
-  document.getElementById('local').addEventListener('click', () => {
-    chrome.tabs.create({ url: chrome.runtime.getURL('src/results.html?local=1') });
-    window.close();
-  });
-
-  const quickStatus = document.getElementById('quickStatus');
-  document.querySelectorAll('[data-quick]').forEach((btn) =>
+  const quick = document.querySelectorAll('[data-quick]');
+  quick.forEach((btn) =>
     btn.addEventListener('click', async () => {
-      document.querySelectorAll('[data-quick]').forEach((b) => (b.disabled = true));
-      quickStatus.hidden = true;
+      quick.forEach((b) => (b.disabled = true));
+      $('status').hidden = true;
       try {
         const { id, tab } = await grabCurrentFrame();
         const action = btn.dataset.quick;
@@ -63,39 +60,79 @@ async function init() {
         await chrome.tabs.create({ url: chrome.runtime.getURL(page), index: tab.index + 1, openerTabId: tab.id });
         window.close();
       } catch (err) {
-        quickStatus.textContent = err.message || String(err);
-        quickStatus.hidden = false;
-        document.querySelectorAll('[data-quick]').forEach((b) => (b.disabled = false));
+        fail(err);
+        quick.forEach((b) => (b.disabled = false));
       }
     }),
   );
 
-  document.getElementById('screenshot').addEventListener('click', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  $('screenshot').addEventListener('click', async () => {
+    const tab = await activeTab();
     const res = await chrome.runtime.sendMessage({ type: 'fh:screenshot', tabId: tab.id });
-    if (res?.error) {
-      const shotStatus = document.getElementById('shotStatus');
-      shotStatus.textContent = `Ekran görüntüsü alınamadı: ${res.error}`;
-      shotStatus.hidden = false;
-      return;
-    }
-    window.close();
+    if (res?.error) fail('Bu sayfanın görüntüsü alınamıyor.');
+    else window.close();
   });
-
-  document.getElementById('fullpage').addEventListener('click', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  $('fullpage').addEventListener('click', async () => {
+    const tab = await activeTab();
     if (tab) await chrome.runtime.sendMessage({ type: 'fh:fullpage', tabId: tab.id }).catch(() => {});
     window.close();
   });
+  $('local').addEventListener('click', () => openPage('src/results.html?local=1').then(() => window.close()));
+}
 
-  const lastId = await latestScanId();
-  if (lastId) {
-    const last = document.getElementById('last');
-    last.hidden = false;
-    last.addEventListener('click', () => {
-      chrome.tabs.create({ url: chrome.runtime.getURL(`src/results.html?scan=${lastId}`) });
-      window.close();
+function setUpSettings(settings) {
+  const show = (open) => {
+    $('home').hidden = open;
+    $('settings').hidden = !open;
+    $(open ? 'closeSettings' : 'openSettings').focus({ focusVisible: false });
+  };
+  $('openSettings').addEventListener('click', () => show(true));
+  $('closeSettings').addEventListener('click', () => show(false));
+
+  $('overlay').checked = settings.overlay;
+  $('overlay').addEventListener('change', () => saveSettings({ overlay: $('overlay').checked }));
+
+  const current = Object.keys(DETAIL).find((k) => ['samples', 'maxFrames', 'threshold'].every((f) => DETAIL[k][f] === settings[f]));
+  $('detailHint').textContent = current ? DETAIL[current].hint : `Özel: en fazla ${settings.maxFrames} sahne.`;
+  document.querySelectorAll('[name="detail"]').forEach((radio) => {
+    radio.checked = radio.value === current;
+    radio.addEventListener('change', () => {
+      const { hint, ...values } = DETAIL[radio.value];
+      $('detailHint').textContent = hint;
+      saveSettings(values);
     });
+  });
+  $('shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+}
+
+/** Dims the video actions when the page clearly has none. */
+async function checkForVideo() {
+  const tab = await activeTab();
+  const found = await chrome.scripting
+    .executeScript({
+      target: { tabId: tab.id, allFrames: true },
+      func: () => (window.__fhVideos ? window.__fhVideos.all().length : document.querySelectorAll('video').length) > 0,
+    })
+    .then((frames) => frames.some((f) => f.result))
+    .catch(() => false);
+  if (found) return;
+  $('video').classList.add('none');
+  $('video').querySelectorAll('button').forEach((b) => (b.disabled = true));
+}
+
+async function init() {
+  fillIcons();
+  setUpActions();
+  checkForVideo();
+  const [settings, commands, lastId] = await Promise.all([getSettings(), chrome.commands.getAll(), latestScanId()]);
+  setUpSettings(settings);
+  for (const c of commands) {
+    const el = document.querySelector(`[data-command="${c.name}"]`);
+    if (el) el.textContent = c.shortcut;
+  }
+  if (lastId) {
+    $('last').disabled = false;
+    $('last').addEventListener('click', () => openPage(`src/results.html?scan=${lastId}`).then(() => window.close()));
   }
 }
 

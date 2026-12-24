@@ -3,6 +3,11 @@
 // fallback for videos whose canvas is CORS-tainted.
 import { saveImage } from './store.js';
 import { captureFullPage } from './fullpage.js';
+import { startSniffer } from './sniffer.js';
+import { startYtdlp, cancelYtdlp } from './ytdlp.js';
+import { startDownload, handleDownloadMessage } from './downloads.js';
+
+startSniffer();
 
 const RESULTS_PAGE = 'src/results.html';
 const ENGINES = { yandex: "Yandex'te ara", lens: "Google Lens'te ara", bing: "Bing'de ara" };
@@ -55,6 +60,36 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === 'fh:scanVideo') {
+    openResults(sender.tab, { frameId: sender.frameId, src: msg.src });
+    return false;
+  }
+  if (msg?.type === 'fh:needOverlay') {
+    chrome.scripting
+      .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId] }, files: ['src/overlay.js'] })
+      .catch(() => {});
+    return false;
+  }
+  if (msg?.type === 'fh:offscreenIdle') {
+    chrome.offscreen.closeDocument().catch(() => {});
+    return false;
+  }
+  if (msg?.type === 'fh:ytdlp') {
+    startYtdlp(msg, sender);
+    return false;
+  }
+  if (msg?.type === 'fh:downloadCancel' && cancelYtdlp(msg.job)) return false;
+  if (msg?.type === 'fh:download') {
+    startDownload(msg, sender)
+      .then(() => sendResponse({ ok: true }))
+      .catch((err) => sendResponse({ error: String(err?.message || err) }));
+    return true;
+  }
+  const handled = handleDownloadMessage(msg, sender);
+  if (handled) {
+    handled.then((r) => sendResponse(r ?? { ok: true })).catch((err) => sendResponse({ error: String(err?.message || err) }));
+    return true;
+  }
   if (msg?.type === 'fh:openResults') {
     chrome.tabs.get(msg.tabId).then((tab) => openResults(tab));
     return false;
@@ -142,6 +177,7 @@ async function grabVideoFrame(tab, frameId, srcUrl) {
 
 /** Screenshot of the visible part of the tab, opened in the crop editor. */
 async function screenshotSearch(tab) {
+  await hideOverlay(tab);
   const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
   const dataUrl = await toJpegDataUrl(await (await fetch(shot)).blob());
   return openImage(tab, { dataUrl, title: tab.title, pageUrl: tab.url }, 'edit');
@@ -240,11 +276,18 @@ function openResults(tab, { frameId, src } = {}) {
   });
 }
 
+/** Keeps the on-video buttons out of screenshots. */
+async function hideOverlay(tab) {
+  const reply = chrome.tabs.sendMessage(tab.id, { type: 'fh:overlayHide' }).catch(() => {});
+  await Promise.race([reply, new Promise((r) => setTimeout(r, 200))]);
+}
+
 // captureVisibleTab is limited to ~2 calls per second.
 let lastCapture = 0;
 async function captureVisible(tab) {
   const wait = lastCapture + 550 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  await hideOverlay(tab);
   lastCapture = Date.now();
 
   const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
