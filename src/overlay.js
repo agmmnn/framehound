@@ -21,27 +21,41 @@
     stop: '<rect x="8.5" y="8.5" width="7" height="7" rx="1.2" fill="currentColor" stroke="none"/>',
     done: '<path d="m6 12.5 4 4 8-9"/>',
   };
+  // The button is a strip along the video's edge: upright at the sides, lying
+  // down with a label above, below or inside.
+  const THICK = 32;
+  const TALL = 64;
+  const WIDE = 82;
   const CSS = `
     :host { all: initial; }
     [hidden] { display: none !important; }
     .bar { --ease-out: cubic-bezier(.23, 1, .32, 1); position: absolute; left: 0; top: 0;
       font: 500 12.5px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
-    .pill { display: flex; border-radius: 9px; background: #1d1e22; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1), 0 1px 3px rgb(0 0 0 / .2); opacity: .72; transition: opacity .15s ease; }
+    /* Dark on light pages, light on dark ones; the outer hairline keeps it
+       visible when the guess about the background is wrong. */
+    .pill { --ink: #fff; --hover: #34363c; display: flex; border-radius: 10px; background: #1d1e22; color: var(--ink);
+      box-shadow: 0 0 0 1px rgb(255 255 255 / .45), 0 2px 8px rgb(0 0 0 / .22); }
+    .bar.light .pill { --ink: #17181b; --hover: #dcdde1; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .3), 0 2px 8px rgb(0 0 0 / .3); }
     .bar.vertical .pill { flex-direction: column; }
-    .bar.busy .pill, .bar.open .pill, .bar:focus-within .pill { opacity: 1; }
     button { all: unset; box-sizing: border-box; cursor: pointer; }
-    .icon { position: relative; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 9px; transition: transform .14s var(--ease-out); }
-    .icon:active { transform: scale(.92); }
-    .icon:focus-visible { box-shadow: 0 0 0 2px #7ba2ff; }
+    .icon { display: flex; align-items: center; justify-content: center; gap: 5px; width: ${WIDE}px; height: ${THICK}px; border-radius: 10px;
+      font-weight: 600; font-variant-numeric: tabular-nums; transition: transform .14s var(--ease-out), background-color .12s ease; }
+    .bar.vertical .icon { flex-direction: column; gap: 3px; width: ${THICK}px; height: ${TALL}px; }
+    .bar.vertical .text { font-size: 10.5px; line-height: 1; }
+    .text:empty, .bar.vertical:not(.busy) .text { display: none; }
+    .glyph { position: relative; display: grid; place-items: center; width: 22px; height: 22px; }
+    .icon.dl svg { width: 19px; height: 19px; stroke-width: 2.2; }
+    .icon:active { transform: scale(.96); }
+    .icon:focus-visible { box-shadow: 0 0 0 3px #5b84e6; }
     svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .ring { position: absolute; inset: 3px; width: 22px; height: 22px; stroke-width: 2.4; transform: rotate(-90deg); }
+    .icon.dl .ring { position: absolute; inset: 0; width: 22px; height: 22px; stroke-width: 3.4; transform: rotate(-90deg); }
     .ring circle:first-child { opacity: .22; }
     .ring .value { stroke-dasharray: 100; transition: stroke-dashoffset .25s linear; }
     .ring.wait { animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(270deg); } }
 
     .pop { position: absolute; width: max-content; max-width: 240px; box-sizing: border-box; padding: 8px 11px; border-radius: 12px;
-      background: #1d1e22; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08), 0 12px 32px rgb(0 0 0 / .32);
+      background: #1d1e22; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18), 0 12px 32px rgb(0 0 0 / .32);
       transform-origin: var(--x) var(--y); transition: opacity .16s var(--ease-out), transform .16s var(--ease-out); }
     @starting-style { .pop { opacity: 0; transform: scale(.96); } }
     .bar.keyboard .pop { transition: none; }
@@ -62,8 +76,7 @@
     .bone { height: 8px; margin: 12px 9px; border-radius: 4px; background: rgb(255 255 255 / .12); animation: pulse .8s ease-in-out infinite alternate; }
     @keyframes pulse { to { opacity: .45; } }
     @media (hover: hover) and (pointer: fine) {
-      .bar:hover .pill { opacity: 1; }
-      .icon:hover { background: rgb(255 255 255 / .1); }
+      .icon:hover { background: var(--hover); }
       .row:hover { background: rgb(255 255 255 / .1); }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -201,13 +214,15 @@
 
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
+  const face = (name, text) => `<span class="glyph">${icon(name)}</span><span class="text">${text}</span>`;
+
   function createBar(video) {
     const bar = document.createElement('div');
     bar.className = 'bar';
     bar.hidden = true;
     bar.innerHTML =
       '<div class="pill">' +
-      `<button class="icon dl" title="Videoyu indir" aria-label="Videoyu indir">${icon('download')}</button>` +
+      `<button class="icon dl" title="Videoyu indir" aria-label="Videoyu indir">${face('download', 'İndir')}</button>` +
       `<button class="icon scan" title="Videoyu tara" aria-label="Videoyu tara">${icon('scan')}</button></div>` +
       '<div class="pop msg" role="status" hidden></div><div class="pop menu" role="menu" aria-label="İndirme seçenekleri" hidden></div>';
     // Clicks must not reach the player underneath (play/pause, navigation).
@@ -261,22 +276,25 @@
     dl.title = label;
     dl.setAttribute('aria-label', label);
     if (!job) {
-      dl.innerHTML = icon('download');
+      dl.innerHTML = face('download', 'İndir');
       return;
     }
     if (!dl.querySelector('.ring')) {
-      dl.innerHTML =
-        '<svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/><circle class="value" cx="18" cy="18" r="16" pathLength="100"/></svg>' +
-        icon('stop');
+      dl.innerHTML = face('stop', '');
+      dl.querySelector('.glyph').insertAdjacentHTML(
+        'afterbegin',
+        '<svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/><circle class="value" cx="18" cy="18" r="16" pathLength="100"/></svg>',
+      );
     }
     dl.querySelector('.ring').classList.toggle('wait', percent == null);
+    dl.querySelector('.text').textContent = percent == null ? '' : `${percent}%`;
     dl.querySelector('.value').style.strokeDashoffset = 100 - (percent ?? 25);
   }
 
   /** Plain success needs no words, just a check mark for a moment. */
   function flashDone(item) {
     const dl = item.bar.querySelector('.dl');
-    dl.innerHTML = icon('done');
+    dl.innerHTML = face('done', 'İndi');
     dl.title = 'İndirildi';
     setTimeout(() => {
       if (!item.job) setBusy(item, null);
@@ -484,8 +502,6 @@
 
   // ---------- placement ----------
 
-  const SHORT = 28; // bar thickness: 24px button + padding
-  const LONG = SHOW_SCAN ? 52 : 28;
   const GAP = 5;
   const EDGE = 4; // distance kept from the window's edge
 
@@ -520,17 +536,17 @@
    *  they stay reachable while a tall video is partly scrolled out. */
   const SPOTS = {
     right: (r) => ({ x: r.right + GAP, y: slide(r), vertical: true }),
-    left: (r) => ({ x: r.left - GAP - SHORT, y: slide(r), vertical: true }),
-    top: (r) => ({ x: r.right - LONG, y: r.top - GAP - SHORT }),
-    topLeft: (r) => ({ x: r.left, y: r.top - GAP - SHORT }),
-    bottom: (r) => ({ x: r.right - LONG, y: r.bottom + GAP }),
+    left: (r) => ({ x: r.left - GAP - THICK, y: slide(r), vertical: true }),
+    top: (r) => ({ x: r.right - WIDE, y: r.top - GAP - THICK }),
+    topLeft: (r) => ({ x: r.left, y: r.top - GAP - THICK }),
+    bottom: (r) => ({ x: r.right - WIDE, y: r.bottom + GAP }),
     bottomLeft: (r) => ({ x: r.left, y: r.bottom + GAP }),
   };
-  const slide = (r) => Math.min(Math.max(r.top, EDGE), r.bottom - LONG);
+  const slide = (r) => Math.min(Math.max(r.top, EDGE), r.bottom - TALL);
 
   function boxOf(name, r) {
     const s = SPOTS[name](r);
-    return { name, ...s, w: s.vertical ? SHORT : LONG, h: s.vertical ? LONG : SHORT };
+    return { name, ...s, w: s.vertical ? THICK : WIDE, h: s.vertical ? TALL : THICK };
   }
 
   const fits = (b, view) => b.x >= EDGE && b.y >= EDGE && b.x + b.w <= view.w - EDGE && b.y + b.h <= view.h - EDGE;
@@ -561,6 +577,18 @@
     return true;
   }
 
+  /** Is the page dark where the bar goes? Over a video nobody knows, and white
+   *  stands out best there. */
+  function onDark(b) {
+    if (b.name === 'inside') return true;
+    for (const el of chain(hitAt(b.x + b.w / 2, b.y + b.h / 2))) {
+      const [red, green, blue, alpha = 1] = (getComputedStyle(el).backgroundColor.match(/[\d.]+/g) ?? []).map(Number);
+      if (/^rgb/.test(getComputedStyle(el).backgroundColor) && alpha > 0.5) return red * 0.3 + green * 0.59 + blue * 0.11 < 128;
+    }
+    const scheme = getComputedStyle(document.documentElement).colorScheme;
+    return /dark/.test(scheme) && (!/light/.test(scheme) || matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
   function chooseSpot(item, r, view, taken) {
     const names = Object.keys(SPOTS);
     // Try the current side first, so the bar doesn't jump around.
@@ -570,7 +598,7 @@
       if (fits(b, view) && !taken.some((t) => crowded(b, t)) && isFree(b)) return b;
     }
     // No clear space (full-bleed player, iframe, dense grid): inside the corner.
-    return { name: 'inside', x: Math.min(r.right, view.w) - LONG - 6, y: Math.max(r.top, 0) + 6, w: LONG, h: SHORT };
+    return { name: 'inside', x: Math.min(r.right, view.w) - WIDE - 8, y: Math.max(r.top, 0) + 8, w: WIDE, h: THICK };
   }
 
   /** Measures first and writes afterwards, so it causes at most one layout. */
@@ -592,6 +620,7 @@
       const box = show ? chooseSpot(item, r, view, taken) : null;
       if (box) taken.push(box);
       item.rect = r;
+      if (box) box.dark = onDark(box);
       plan.push([item, box]);
     }
     for (const [item, box] of plan) {
@@ -599,6 +628,7 @@
       if (!box) continue;
       item.spot = box.name;
       item.bar.classList.toggle('vertical', !!box.vertical);
+      item.bar.classList.toggle('light', box.dark);
       item.bar.style.translate = `${Math.round(box.x - origin.x)}px ${Math.round(box.y - origin.y)}px`;
       const below = box.y + box.h + 290 < view.h || box.y < view.h / 2;
       const start = box.x + 250 < view.w;

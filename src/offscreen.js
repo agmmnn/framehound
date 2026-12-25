@@ -57,7 +57,11 @@ const tell = async (msg) => {
 // site runs side by side.
 const turn = { key: null, users: 0, video: null, hosts: new Set(), ready: null, over: null, end: null };
 
-async function asPage(video, work) {
+const active = new WeakMap(); // signal -> { page, hosts, pending }
+
+/** Runs work(signal). Only requests made with that signal are let through, and
+ *  all of them have stopped before the rules change for the next site. */
+async function asPage(video, jobSignal, work) {
   const page = new URL(video.pageUrl);
   const key = `${page.origin} ${video.sandboxed}`;
   while (turn.key && turn.key !== key) await turn.over;
@@ -76,10 +80,17 @@ async function asPage(video, work) {
     hosts.forEach((h) => turn.hosts.add(h));
     turn.ready = tell({ type: 'fh:setRules', pageUrl: turn.video.pageUrl, policy: turn.video.referrerPolicy, cookieHosts: [...turn.hosts] });
   }
+  const own = new AbortController();
+  const signal = AbortSignal.any([jobSignal, own.signal]);
+  const pending = new Set();
   try {
     await turn.ready;
-    return await work();
+    active.set(signal, { page: new URL(turn.video.pageUrl), hosts: turn.hosts, pending });
+    return await work(signal);
   } finally {
+    active.delete(signal);
+    own.abort();
+    await Promise.allSettled(pending);
     if (!--turn.users) {
       turn.ready = null; // whoever joins during the reset sets the rules again
       await chrome.runtime.sendMessage({ type: 'fh:setRules' }).catch(() => {});
@@ -111,7 +122,7 @@ async function listChoices({ job, video, pick, from }, signal, status) {
   if (video.drm) throw new UserError('Bu video DRM korumalı, indirilemez.');
   if (video.live) throw new UserError('Canlı yayın indirilemez.');
   // After "which one is it?" the candidates have already been looked at.
-  const ranked = sessions.get(from)?.ranked ?? (await asPage(video, () => rank(video.candidates, video, signal)));
+  const ranked = sessions.get(from)?.ranked ?? (await asPage(video, signal, (s) => rank(video.candidates, video, s)));
   if (!ranked.length) throw new UserError('Bu videonun kaynağını bulamadım. Videoyu biraz oynatıp tekrar dene.');
   const best = (pick && ranked.find((m) => m.url === pick)) || ranked[0];
   if (best.live) throw new UserError('Canlı yayın indirilemez.');
@@ -231,7 +242,7 @@ async function downloadChoice({ session, choice }, signal, status) {
   if (!picked) throw new UserError('Liste eskimiş, menüyü yeniden aç.');
   const { video } = s;
 
-  const files = await asPage(video, () => picked.get(signal, (f) => status({ percent: Math.floor(f * 100) })));
+  const files = await asPage(video, signal, (own) => picked.get(own, (f) => status({ percent: Math.floor(f * 100) })));
   signal.throwIfAborted();
   for (const f of files) {
     const url = URL.createObjectURL(f.blob);
@@ -245,24 +256,27 @@ async function downloadChoice({ session, choice }, signal, status) {
 
 /** Checks a URL the page gave us and decides whether it may carry cookies.
  *  The network rules repeat both checks for redirects. */
-function credentialsFor(url) {
+function credentialsFor(url, { page, hosts }) {
   const { protocol, hostname } = new URL(url);
-  const page = new URL(turn.video.pageUrl);
   if (!/^https?:$/.test(protocol)) throw new UserError('Desteklenmeyen video adresi.');
   if (hostname !== page.hostname && isPrivateHost(hostname)) throw new UserError('Video yerel ağdaki bir adresi gösteriyor, indirilmedi.');
   const site = siteOf(page);
-  return turn.hosts.has(hostname) || (turn.hosts.has(site) && site.includes('.') && hostname.endsWith(`.${site}`)) ? 'include' : 'omit';
+  return hosts.has(hostname) || (hosts.has(site) && site.includes('.') && hostname.endsWith(`.${site}`)) ? 'include' : 'omit';
 }
 
 async function get(url, { range, signal, tries = 3 } = {}) {
-  const credentials = credentialsFor(url);
   for (let attempt = 1; ; attempt++) {
+    const turnOf = active.get(signal);
+    if (!turnOf) throw new Error('istek durduruldu');
+    const credentials = credentialsFor(url, turnOf);
     try {
-      const res = await fetch(url, {
+      const request = fetch(url, {
         credentials,
         signal,
         headers: range ? { Range: `bytes=${range.start}-${range.end}` } : {},
       });
+      turnOf.pending.add(request);
+      const res = await request.finally(() => turnOf.pending.delete(request));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res;
     } catch (err) {
@@ -485,11 +499,17 @@ async function fetchSegment(seg, keys, signal) {
 async function pool(list, size, work) {
   const out = new Array(list.length);
   let next = 0;
+  let failed = false;
   await Promise.all(
     Array.from({ length: Math.min(size, list.length) }, async () => {
-      while (next < list.length) {
+      while (next < list.length && !failed) {
         const i = next++;
-        out[i] = await work(list[i], i);
+        try {
+          out[i] = await work(list[i], i);
+        } catch (err) {
+          failed = true;
+          throw err;
+        }
       }
     }),
   );
