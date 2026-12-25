@@ -3,7 +3,7 @@
 import { sniffed } from './sniffer.js';
 import { PRIVATE_URLS } from './hosts.js';
 
-const REFERER_RULES = [1, 2];
+const HEADER_RULES = [1, 2, 3];
 const GUARD_RULES = PRIVATE_URLS.map((_, i) => 10 + i);
 const OFFSCREEN = 'src/offscreen.html';
 
@@ -18,9 +18,7 @@ async function ensureOffscreen() {
 
 export async function startDownload({ type, video, ...request }, sender) {
   if (video) {
-    // From the browser, not from the page's own word.
-    video.pageUrl = /^https?:/.test(sender.url) ? sender.url : sender.tab.url;
-    await guardPrivateHosts(video.pageUrl);
+    Object.assign(video, pageOf(sender));
     const seen = await sniffed(sender.tab.id);
     const known = new Map(video.candidates.map((c) => [c.url, c]));
     for (const s of seen) {
@@ -57,8 +55,18 @@ export function handleDownloadMessage(msg, sender) {
       .catch(() => {});
   }
   if (msg?.type === 'fh:saveFile') return chrome.downloads.download({ url: msg.url, filename: msg.filename }).then(() => {});
-  if (msg?.type === 'fh:setReferer') return setReferer(msg.pageUrl, msg.policy);
+  if (msg?.type === 'fh:setRules') return setRules(msg);
   return null;
+}
+
+/** Which page is asking, from the browser and not from the page's own word.
+ *  about:blank and srcdoc frames belong to whoever made them, which is not
+ *  always the site in the address bar. */
+function pageOf({ url, origin, tab }) {
+  const sandboxed = !/^https?:/.test(origin ?? ''); // has no cookies of its own
+  if (/^https?:/.test(url)) return { pageUrl: url, sandboxed };
+  if (sandboxed) throw new Error('Bu çerçevedeki video indirilemiyor.');
+  return { pageUrl: new URL(tab.url).origin === origin ? tab.url : `${origin}/`, sandboxed };
 }
 
 const fromOffscreen = {
@@ -67,47 +75,50 @@ const fromOffscreen = {
   resourceTypes: ['xmlhttprequest'],
 };
 
+/** Rules for the offscreen page's requests while it works for one page; the
+ *  browser applies them to every redirect too. Without a page, only the block
+ *  on local addresses stays. */
+async function setRules({ pageUrl, policy = '', cookieHosts = [] }) {
+  const page = pageUrl && new URL(pageUrl);
+  const addRules = PRIVATE_URLS.map((regexFilter, i) => ({
+    id: GUARD_RULES[i],
+    priority: 10,
+    // A page may load from the host it is on itself.
+    condition: { ...fromOffscreen, regexFilter, ...(page && { excludedRequestDomains: [page.hostname] }) },
+    action: { type: 'block' },
+  }));
+  if (page) {
+    addRules.push(...refererRules(page, policy), {
+      id: 3,
+      condition: { ...fromOffscreen, urlFilter: '|http', ...(cookieHosts.length && { excludedRequestDomains: cookieHosts }) },
+      action: { type: 'modifyHeaders', requestHeaders: [{ header: 'cookie', operation: 'remove' }] },
+    });
+  }
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [...HEADER_RULES, ...GUARD_RULES], addRules });
+}
+
 /** Many CDNs only answer requests that seem to come from the page itself.
  *  Sends what the browser would by default: the full address to the page's own
  *  origin, only the origin to others, nothing from https to http. */
-async function setReferer(pageUrl, policy = '') {
-  const addRules = [];
-  if (pageUrl) {
-    const { origin, protocol } = new URL(pageUrl);
-    const rule = (id, urlFilter, referer) => ({
-      id,
-      priority: id,
-      condition: { ...fromOffscreen, urlFilter },
-      action: {
-        type: 'modifyHeaders',
-        requestHeaders: [
-          { header: 'referer', operation: 'set', value: referer },
-          { header: 'origin', operation: 'set', value: origin },
-        ],
-      },
-    });
-    if (!['no-referrer', 'same-origin'].includes(policy)) addRules.push(rule(1, protocol === 'https:' ? '|https:' : '|http', `${origin}/`));
-    if (policy !== 'no-referrer') {
-      const full = ['origin', 'strict-origin'].includes(policy) ? `${origin}/` : pageUrl.split('#')[0];
-      addRules.push(rule(2, `|${origin}/`, full));
-    }
-  }
-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: REFERER_RULES, addRules });
-}
-
-/** Blocks our own fetches to the local network, redirects included, except to
- *  the host the page itself is on. */
-async function guardPrivateHosts(pageUrl) {
-  const { hostname } = new URL(pageUrl);
-  await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: GUARD_RULES,
-    addRules: PRIVATE_URLS.map((regexFilter, i) => ({
-      id: GUARD_RULES[i],
-      priority: 10,
-      condition: { ...fromOffscreen, regexFilter, excludedRequestDomains: [hostname] },
-      action: { type: 'block' },
-    })),
+function refererRules({ href, origin, protocol }, policy) {
+  const rule = (id, urlFilter, referer) => ({
+    id,
+    priority: id,
+    condition: { ...fromOffscreen, urlFilter },
+    action: {
+      type: 'modifyHeaders',
+      requestHeaders: [
+        { header: 'referer', operation: 'set', value: referer },
+        { header: 'origin', operation: 'set', value: origin },
+      ],
+    },
   });
+  const rules = [];
+  if (!['no-referrer', 'same-origin'].includes(policy)) rules.push(rule(1, protocol === 'https:' ? '|https:' : '|http', `${origin}/`));
+  if (policy !== 'no-referrer') {
+    rules.push(rule(2, `|${origin}/`, ['origin', 'strict-origin'].includes(policy) ? `${origin}/` : href.split('#')[0]));
+  }
+  return rules;
 }
 
 // Free the file's memory once Chrome has written it to disk.

@@ -8,6 +8,7 @@ const MAX_INSPECT = 24; // candidates to look into per click
 const CONFIDENT = 40;
 const PARALLEL = 6;
 const HEAD_BYTES = 256 * 1024;
+const BLOB_CHUNK = 32 * 1024 * 1024;
 
 const KEEP_SESSIONS = 12;
 
@@ -51,32 +52,46 @@ const tell = async (msg) => {
   return res;
 };
 
-// The Referer rule applies to every request made here, so work for different
-// sites takes turns while work for the same site runs side by side.
-const referer = { origin: null, users: 0, idle: Promise.resolve(), release: null, video: null, observed: new Set() };
+// The network rules (Referer, cookies, local addresses) apply to every request
+// made here, so work for different sites takes turns while work for the same
+// site runs side by side.
+const turn = { key: null, users: 0, video: null, hosts: new Set(), ready: null, over: null, end: null };
 
-async function withReferer(video, work) {
-  const { pageUrl } = video;
-  const { origin } = new URL(pageUrl);
-  while (referer.users && referer.origin !== origin) await referer.idle;
-  if (!referer.users++) {
-    referer.origin = origin;
-    referer.video = video;
-    referer.observed.clear();
-    referer.idle = new Promise((r) => (referer.release = r));
-    referer.ready = tell({ type: 'fh:setReferer', pageUrl, policy: video.referrerPolicy });
+async function asPage(video, work) {
+  const page = new URL(video.pageUrl);
+  const key = `${page.origin} ${video.sandboxed}`;
+  while (turn.key && turn.key !== key) await turn.over;
+  if (!turn.key) {
+    turn.key = key;
+    turn.video = video;
+    turn.hosts = new Set();
+    turn.ready = null;
+    turn.over = new Promise((r) => (turn.end = r));
   }
-  video.observed.forEach((host) => referer.observed.add(host));
+  turn.users++;
+  // Hosts that may get cookies: the page's own site and those the tab was seen
+  // loading media from.
+  const hosts = video.sandboxed ? [] : [siteOf(page), ...video.observed.map((h) => new URL(`http://${h}`).hostname)];
+  if (!turn.ready || hosts.some((h) => !turn.hosts.has(h))) {
+    hosts.forEach((h) => turn.hosts.add(h));
+    turn.ready = tell({ type: 'fh:setRules', pageUrl: turn.video.pageUrl, policy: turn.video.referrerPolicy, cookieHosts: [...turn.hosts] });
+  }
   try {
-    await referer.ready;
+    await turn.ready;
     return await work();
   } finally {
-    if (!--referer.users) {
-      await chrome.runtime.sendMessage({ type: 'fh:setReferer', pageUrl: null }).catch(() => {});
-      referer.release();
+    if (!--turn.users) {
+      turn.ready = null; // whoever joins during the reset sets the rules again
+      await chrome.runtime.sendMessage({ type: 'fh:setRules' }).catch(() => {});
+      if (!turn.users) {
+        turn.key = null;
+        turn.end();
+      }
     }
   }
 }
+
+const siteOf = ({ hostname }) => hostname.replace(/^www\./, '');
 
 async function run(msg, signal) {
   const { job, target } = msg;
@@ -96,7 +111,7 @@ async function listChoices({ job, video, pick, from }, signal, status) {
   if (video.drm) throw new UserError('Bu video DRM korumalı, indirilemez.');
   if (video.live) throw new UserError('Canlı yayın indirilemez.');
   // After "which one is it?" the candidates have already been looked at.
-  const ranked = sessions.get(from)?.ranked ?? (await withReferer(video, () => rank(video.candidates, video, signal)));
+  const ranked = sessions.get(from)?.ranked ?? (await asPage(video, () => rank(video.candidates, video, signal)));
   if (!ranked.length) throw new UserError('Bu videonun kaynağını bulamadım. Videoyu biraz oynatıp tekrar dene.');
   const best = (pick && ranked.find((m) => m.url === pick)) || ranked[0];
   if (best.live) throw new UserError('Canlı yayın indirilemez.');
@@ -187,7 +202,6 @@ function choicesFor(m, ranked) {
     video: unique(files.map((f) => ({
       quality: shortSide(f),
       size: f.size + (f.hasAudio ? 0 : sound?.size ?? 0),
-      plainUrl: f.hasAudio ? f.url : null,
       get: async (signal, progress) => {
         const video = await readBlob(f.url, signal, (x) => progress(x * (f.hasAudio || !sound ? 1 : 0.85)));
         if (f.hasAudio) return [{ blob: video, ext: f.ext }];
@@ -217,13 +231,7 @@ async function downloadChoice({ session, choice }, signal, status) {
   if (!picked) throw new UserError('Liste eskimiş, menüyü yeniden aç.');
   const { video } = s;
 
-  // Easiest case: the browser can fetch the file by itself, straight to disk.
-  if (picked.plainUrl && !referer.users && (await plainFile(picked.plainUrl, video, signal))) {
-    await tell({ type: 'fh:saveFile', url: picked.plainUrl, filename: fileName(video, extOf(picked.plainUrl), picked.quality) });
-    return status({ done: 'İndirme başladı.' });
-  }
-
-  const files = await withReferer(video, () => picked.get(signal, (f) => status({ percent: Math.floor(f * 100) })));
+  const files = await asPage(video, () => picked.get(signal, (f) => status({ percent: Math.floor(f * 100) })));
   signal.throwIfAborted();
   for (const f of files) {
     const url = URL.createObjectURL(f.blob);
@@ -235,20 +243,19 @@ async function downloadChoice({ session, choice }, signal, status) {
 
 // ---------- requests ----------
 
-/** Checks a URL the page gave us and decides whether it may carry cookies:
- *  only to the page's own site or a host the tab was seen loading media from. */
-function credentialsFor(url, { pageUrl }, observed) {
-  const to = new URL(url);
-  const page = new URL(pageUrl);
-  if (!/^https?:$/.test(to.protocol)) throw new UserError('Desteklenmeyen video adresi.');
-  if (to.hostname !== page.hostname && isPrivateHost(to.hostname)) throw new UserError('Video yerel ağdaki bir adresi gösteriyor, indirilmedi.');
-  const site = page.hostname.replace(/^www\./, '');
-  const own = to.hostname === page.hostname || (site.includes('.') && to.hostname.endsWith(`.${site}`));
-  return own || observed.has(to.host) ? 'include' : 'omit';
+/** Checks a URL the page gave us and decides whether it may carry cookies.
+ *  The network rules repeat both checks for redirects. */
+function credentialsFor(url) {
+  const { protocol, hostname } = new URL(url);
+  const page = new URL(turn.video.pageUrl);
+  if (!/^https?:$/.test(protocol)) throw new UserError('Desteklenmeyen video adresi.');
+  if (hostname !== page.hostname && isPrivateHost(hostname)) throw new UserError('Video yerel ağdaki bir adresi gösteriyor, indirilmedi.');
+  const site = siteOf(page);
+  return turn.hosts.has(hostname) || (turn.hosts.has(site) && site.includes('.') && hostname.endsWith(`.${site}`)) ? 'include' : 'omit';
 }
 
-async function get(url, { range, signal, tries = 3, video = referer.video, observed = referer.observed } = {}) {
-  const credentials = credentialsFor(url, video, observed);
+async function get(url, { range, signal, tries = 3 } = {}) {
+  const credentials = credentialsFor(url);
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(url, {
@@ -265,33 +272,28 @@ async function get(url, { range, signal, tries = 3, video = referer.video, obser
   }
 }
 
-/** Can chrome.downloads get this without a Referer, and is it a video? */
-async function plainFile(url, video, signal) {
-  try {
-    const res = await get(url, { range: { start: 0, end: 1 }, signal, tries: 1, video, observed: new Set(video.observed) });
-    res.body?.cancel();
-    return /^(video\/(?!mp2t)|application\/octet-stream|binary)/.test(res.headers.get('content-type') ?? '');
-  } catch {
-    return false;
-  }
-}
-
 async function readBlob(url, signal, onProgress) {
   const res = await get(url, { signal });
   const total = Number(res.headers.get('content-length')) || 0;
   const reader = res.body.getReader();
-  const parts = [];
+  let parts = [];
+  let pending = 0;
   let done = 0;
   for (let r; !(r = await reader.read()).done; ) {
     parts.push(r.value);
     done += r.value.length;
+    pending += r.value.length;
+    if (pending > BLOB_CHUNK) {
+      // Chrome can move blobs to disk, so long videos don't fill the memory.
+      parts = [new Blob(parts)];
+      pending = 0;
+    }
     if (total) onProgress(Math.min(1, done / total));
   }
   return new Blob(parts, { type: 'video/mp4' });
 }
 
 const pathOf = (url) => new URL(url).pathname;
-const extOf = (url) => /\.(mp4|m4v|webm|mov)$/i.exec(pathOf(url))?.[1].toLowerCase() ?? 'mp4';
 
 // ---------- matching ----------
 

@@ -299,7 +299,7 @@
     for (const other of items.values()) closeMenu(other);
     note(item, null);
     item.bar.classList.add('open');
-    const session = crypto.randomUUID();
+    const session = newId();
     item.session = session;
     jobs.set(session, item);
     const menu = item.bar.querySelector('.menu');
@@ -430,7 +430,7 @@
 
   async function download(item, session, choice) {
     note(item, null);
-    const job = crypto.randomUUID();
+    const job = newId();
     jobs.set(job, item);
     setBusy(item, job, null);
     try {
@@ -536,6 +536,8 @@
   const fits = (b, view) => b.x >= EDGE && b.y >= EDGE && b.x + b.w <= view.w - EDGE && b.y + b.h <= view.h - EDGE;
   /** Room between two bars, so it stays clear which video each belongs to. */
   const crowded = (a, b) => overlap({ x: a.x - 24, y: a.y - 4, w: a.w + 48, h: a.h + 8 }, b);
+  // crypto.randomUUID doesn't exist on plain http pages.
+  const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('-');
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
   /** Would the bar cover text, a control or another picture here? */

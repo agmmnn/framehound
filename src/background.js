@@ -190,7 +190,7 @@ async function fullPageShot(tab) {
   fullPageBusy = true;
   const badge = (text) => chrome.action.setBadgeText({ text, tabId: tab.id }).catch(() => {});
   try {
-    chrome.action.setBadgeBackgroundColor({ color: '#233e7c', tabId: tab.id });
+    chrome.action.setBadgeBackgroundColor({ color: '#2c52a8', tabId: tab.id });
     const { blob, truncated } = await captureFullPage(
       tab,
       () => captureVisible(tab),
