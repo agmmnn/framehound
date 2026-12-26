@@ -1,10 +1,10 @@
 // Loaded by the background script into frames where watch.js found a video.
-// Puts a small download button just outside each visible video, opens its
-// quality menu, and collects hints that help match the video to the stream
+// Shows a small download button just outside the video under the pointer, opens
+// its quality menu, and collects hints that help match the video to the stream
 // the page loaded (see offscreen.js for the matching itself).
 //
-// Rules that keep pages fast: only videos on screen are measured, nothing
-// runs while scrolling (the bar is part of the document and moves with it),
+// Rules that keep pages fast: only the video in use is placed, nothing runs
+// while scrolling (the bar is part of the document and moves with it),
 // and the page's DOM is never observed.
 (() => {
   if (window.__fhOverlay || !window.__fhVideos) return;
@@ -34,7 +34,8 @@
     /* Dark on light pages, light on dark ones; the outer hairline keeps it
        visible when the guess about the background is wrong. */
     .pill { --ink: #fff; --hover: #34363c; display: flex; border-radius: 10px; background: #1d1e22; color: var(--ink);
-      box-shadow: 0 0 0 1px rgb(255 255 255 / .45), 0 2px 8px rgb(0 0 0 / .22); }
+      box-shadow: 0 0 0 1px rgb(255 255 255 / .45), 0 2px 8px rgb(0 0 0 / .22); transition: opacity .12s ease; }
+    @starting-style { .pill { opacity: 0; } }
     .bar.light .pill { --ink: #17181b; --hover: #dcdde1; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .3), 0 2px 8px rgb(0 0 0 / .3); }
     .bar.vertical .pill { flex-direction: column; }
     button { all: unset; box-sizing: border-box; cursor: pointer; }
@@ -265,7 +266,12 @@
     el.textContent = text ?? '';
     el.hidden = !text;
     item.bar.classList.toggle('open', !!text);
-    if (text && ms) item.noteTimer = setTimeout(() => note(item, null), ms);
+    if (text && ms) {
+      item.noteTimer = setTimeout(() => {
+        note(item, null);
+        place();
+      }, ms);
+    }
   }
 
   function setBusy(item, job, percent) {
@@ -296,8 +302,11 @@
     const dl = item.bar.querySelector('.dl');
     dl.innerHTML = face('done', 'İndi');
     dl.title = 'İndirildi';
+    item.flash = true;
     setTimeout(() => {
+      item.flash = false;
       if (!item.job) setBusy(item, null);
+      place();
     }, 2200);
   }
 
@@ -492,12 +501,97 @@
     else setBusy(item, null);
     if (text === 'İndirildi.' || text === 'İndirme başladı.') flashDone(item);
     else note(item, text);
+    place();
   }
 
-  /** A click anywhere else, in the page or its player, closes the menu. */
+  /** A click anywhere else, in the page or its player, closes the menu or message. */
   function onOutside(e) {
     if (e.target === host) return;
-    for (const item of items.values()) closeMenu(item);
+    let closed = false;
+    for (const item of items.values()) {
+      if (!item.session && item.bar.querySelector('.msg').hidden) continue;
+      closeMenu(item);
+      note(item, null);
+      closed = true;
+    }
+    if (closed) place();
+    if (e.pointerType !== 'mouse') onPoint(e); // no hovering on touch: a tap does it
+  }
+
+  // ---------- which video ----------
+
+  // Pages can hold dozens of videos, many of them decoration. Only the one
+  // under the pointer gets a button, plus any with an open menu or a download.
+  let current = null;
+  let next; // where the pointer went; becomes current after a short delay
+  let nextTimer = 0;
+  let point = null;
+  let looking = 0;
+  let onBar = false;
+
+  const inUse = (item) =>
+    item.video === current || item.session || item.job || item.flash || !item.bar.querySelector('.msg').hidden || item.bar.querySelector(':focus-visible');
+
+  function onPoint(e) {
+    point = { x: e.clientX, y: e.clientY };
+    if (items.size) looking ||= setTimeout(look, 50);
+  }
+
+  function onLeave(e) {
+    if (e.relatedTarget || e.pointerType !== 'mouse') return;
+    point = null; // left the window, or went into a frame
+    if (items.size) looking ||= setTimeout(look, 50);
+  }
+
+  function look() {
+    clearTimeout(looking);
+    looking = 0;
+    if (!enabled || scrolling) return;
+    const hit = point && document.elementFromPoint(point.x, point.y);
+    onBar = !!hit && hit === host;
+    const found = onBar ? { video: current } : (hit && videoAt(hit, point)) || { video: null };
+    if (found.video === current) {
+      clearTimeout(nextTimer);
+      next = undefined;
+      return;
+    }
+    if (found.video === next) return; // already on its way
+    next = found.video;
+    clearTimeout(nextTimer);
+    // Time to reach the button, and to pass over a neighbour on the way there.
+    const wait = !next || found.behind ? 350 : current ? 160 : 0;
+    nextTimer = setTimeout(() => {
+      current = next;
+      next = undefined;
+      const item = items.get(current);
+      if (item) item.behind = found.behind;
+      place();
+    }, wait);
+  }
+
+  /** The video at a point. `behind` means it lies under some other layer of
+   *  the page, like a background, where the pointer has to rest a little. */
+  function videoAt(hit, { x, y }) {
+    const under = [];
+    for (const video of items.keys()) {
+      const r = video.getBoundingClientRect();
+      if (r.width < MIN_W || r.height < MIN_H || x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      under.push({ video, r, area: r.width * r.height, off: Math.hypot(x - (r.left + r.right) / 2, y - (r.top + r.bottom) / 2) });
+    }
+    if (!under.length) return null;
+    // Tilted videos overlap with their boxes: trust the browser, then the nearest.
+    const stack = document.elementsFromPoint(x, y);
+    under.sort((a, b) => stack.includes(b.video) - stack.includes(a.video) || a.off - b.off);
+    const direct = under.find((u) => u.video === hit) ?? under.filter((u) => coveredBy(hit, u.video, u.area)).sort((a, b) => a.area - b.area)[0];
+    if (direct) return { video: direct.video, behind: false };
+    // Text, controls, headers and dialogs in front are what the user is after.
+    if (hit.closest('a[href], button, input, textarea, select, label, [role="button"], [contenteditable]')) return null;
+    if ([...hit.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.data.trim())) return null;
+    if (/^(img|canvas|svg|iframe)$/i.test(hit.localName)) return null;
+    const [{ video }] = under;
+    const above = new Set(chain(video));
+    if (chain(hit).some((el) => !above.has(el) && getComputedStyle(el).position === 'fixed')) return null;
+    return { video, behind: true };
   }
 
   // ---------- placement ----------
@@ -511,17 +605,19 @@
     return el === host ? document.elementsFromPoint(x, y).find((e) => e !== host) : el;
   }
 
-  /** Is this point of the video really on screen, not under a modal or header? */
-  function showsAt(video, rect, x, y) {
-    const hit = hitAt(x, y);
-    if (!hit) return false;
-    if (hit === video || hit.contains(video)) return true;
-    // Player controls sit on top of the video but share a similar-sized box.
+  /** Player controls sit on top of the video but share a similar-sized box. */
+  function coveredBy(hit, video, area) {
     const above = new Set(chain(video));
     const common = chain(hit).find((el) => above.has(el));
     if (!common || common === document.body || common === document.documentElement) return false;
     const r = common.getBoundingClientRect();
-    return r.width * r.height <= rect.width * rect.height * 2.5;
+    return r.width * r.height <= area * 2.5;
+  }
+
+  /** Is this point of the video really on screen, not under a modal or header? */
+  function showsAt(video, rect, x, y) {
+    const hit = hitAt(x, y);
+    return !!hit && (hit === video || hit.contains(video) || coveredBy(hit, video, rect.width * rect.height));
   }
 
   function onScreen(video, r, view) {
@@ -610,13 +706,17 @@
     const taken = [];
     const plan = [];
     for (const [video, item] of items) {
+      if (!inUse(item)) {
+        plan.push([item, null]);
+        continue;
+      }
       const r = video.getBoundingClientRect();
       const show =
         !suppressed &&
         r.width >= MIN_W && r.height >= MIN_H &&
         r.bottom > 50 && r.right > 80 && r.top < view.h - 40 && r.left < view.w - 80 &&
         (video.checkVisibility?.({ visibilityProperty: true }) ?? true) &&
-        onScreen(video, r, view);
+        (video === current || item.behind || onScreen(video, r, view));
       const box = show ? chooseSpot(item, r, view, taken) : null;
       if (box) taken.push(box);
       item.rect = r;
@@ -659,28 +759,30 @@
     settle = setTimeout(() => {
       scrolling = false;
       requestAnimationFrame(place);
+      look(); // another video may be under the pointer now
     }, 120);
   }
   let scrolling = false;
   let settle = 0;
 
-  // Layouts also move without any event (carousels, late content). One cheap
-  // comparison per second, only while a video is on screen.
+  // Layouts also move without any event (carousels, late content). A cheap
+  // comparison for the video in use; it waits while the pointer is on the bar.
   let ticks = 0;
   function tick() {
     if (document.hidden || scrolling) return;
     if (!chrome.runtime?.id) return stop(); // extension was reloaded
-    let moved = ++ticks % 4 === 0; // now and then also check what covers it
+    let moved = ++ticks % 16 === 0; // now and then also check what covers it
     for (const [video, item] of items) {
       if (!video.isConnected) {
         drop(video);
         continue;
       }
+      if (!inUse(item) || onBar) continue;
       const r = video.getBoundingClientRect();
       const o = item.rect;
       if (!o || Math.abs(r.x - o.x) + Math.abs(r.y - o.y) + Math.abs(r.width - o.width) + Math.abs(r.height - o.height) > 2) moved = true;
     }
-    if (moved) place();
+    if (moved && !onBar) place();
   }
 
   function show(video) {
@@ -688,8 +790,8 @@
     mount();
     items.set(video, createBar(video));
     sizes.observe(video);
-    timer ??= setInterval(tick, 1000);
-    placeSoon();
+    timer ??= setInterval(tick, 250);
+    if (point) looking ||= setTimeout(look, 50);
   }
 
   /** Off screen: forget it, unless its menu or download is still in use. */
@@ -700,6 +802,7 @@
       item.bar.hidden = true;
       return;
     }
+    if (video === current) current = null;
     closeMenu(item);
     item.bar.remove();
     items.delete(video);
@@ -716,6 +819,8 @@
     ['resize', () => placeSoon(120)],
     ['fullscreenchange', () => placeSoon()],
     ['pointerdown', onOutside],
+    ['pointermove', onPoint],
+    ['pointerout', onLeave],
   ];
 
   function start() {
@@ -739,6 +844,9 @@
     clearInterval(timer);
     timer = null;
     for (const [type, fn] of onEvent) removeEventListener(type, fn, { capture: true });
+    clearTimeout(nextTimer);
+    current = null;
+    next = undefined;
     items.clear();
     host?.remove();
     host = layer = null;

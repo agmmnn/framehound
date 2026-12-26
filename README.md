@@ -14,7 +14,7 @@ A Chrome extension for reverse image and video search on **Yandex**, **Google Le
 - **Screenshots:** select a region of the page and search it.
 
 **Download**
-- **A button beside every video:** pick a quality, or audio only.
+- **A button on hover:** point at a video and a download button appears beside it. Pick a quality, or audio only.
 - **Finds the real source:** handles MP4, HLS and DASH, joins separate audio and saves one MP4 without re-encoding.
 - **YouTube:** uses the yt-dlp installed on your computer ([setup](#youtube-downloads)).
 
@@ -40,7 +40,7 @@ The interface follows your system's light or dark theme and is currently in Turk
 | Search an image | Right-click it → *Framehound* |
 | Search a region of the screen | Popup, right-click menu, or `Alt+Shift+S` |
 | Capture the full page | Popup, right-click menu, or `Alt+Shift+P` |
-| Download a video | Click the arrow beside it |
+| Download a video | Point at it and click the button that appears |
 | Scan a local video | Popup → *Bilgisayardan video aç*, or drop the file on that page |
 
 Scan detail, the download button and the shortcuts can be changed in the popup's settings.
